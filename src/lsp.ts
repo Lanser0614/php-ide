@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import type { BuiltinPhpCompletionProvider } from './completion';
 import { BUILDER } from './eloquentCompletion';
 import { isContractDiagnostic, isFalseContractError } from './laravelContracts';
+import { laravelProjectFor } from './laravelProject';
 import { repairBuilderIndex } from './phpactorIndex';
 import { spawn } from 'node:child_process';
 import {
@@ -207,7 +208,8 @@ function phpactorMiddleware(
             versions.set(key, version);
             if (diagnostics.some(d => isContractDiagnostic(d.message))) {
                 // Скрываем только методы, которые нашлись в классе-реализации установленного Laravel.
-                void Promise.all(diagnostics.map(d => isFalseContractError(folder.uri.fsPath, d.message)))
+                const root = (laravelProjectFor(uri) ?? folder).uri.fsPath;
+                void Promise.all(diagnostics.map(d => isFalseContractError(root, d.message)))
                     .catch(() => diagnostics.map(() => false))
                     .then(hidden => {
                         if (versions.get(key) === version) next(uri, diagnostics.filter((_, i) => !hidden[i]));

@@ -66,7 +66,7 @@
         const routes = visible();
         const nodes = routes.slice(0, LIMIT).map(row);
         if (routes.length > LIMIT) nodes.push(make('div', 'more', `Показаны первые ${LIMIT} из ${routes.length}. Уточните поиск.`));
-        if (!routes.length && !data.loading) nodes.push(make('div', 'more', data.routes.length ? 'Ничего не найдено.' : 'Роутов нет.'));
+        if (!routes.length && !data.loading && !data.empty) nodes.push(make('div', 'more', data.routes.length ? 'Ничего не найдено.' : 'Роутов нет.'));
         $('list').replaceChildren(...nodes);
 
         const status = $('status');
@@ -76,6 +76,8 @@
             link.href = '#';
             link.addEventListener('click', (event) => { event.preventDefault(); vscode.postMessage({ type: 'settings' }); });
             status.replaceChildren(`artisan не запустился, роуты прочитаны из файлов. ${data.error} `, link);
+        } else if (data.empty) {
+            status.textContent = 'В открытой папке не найден Laravel-проект: нет файла artisan.';
         } else {
             status.textContent = data.loading ? 'Загружаю роуты…' : `Роутов: ${routes.length}`;
         }

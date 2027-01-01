@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { LaravelProject, laravelProjectFor } from './laravelProject';
 import { LaravelRoute, actionKey, attachLocations, parseRouteList, scanRouteFile, splitCommand } from './routes';
 
 const exec = promisify(execFile);
@@ -17,11 +18,6 @@ export interface RouteState {
 
 interface Project extends RouteState { version: number; ready?: Promise<void> }
 
-export function laravelFolders(): vscode.WorkspaceFolder[] {
-    return (vscode.workspace.workspaceFolders ?? []).filter(folder =>
-        folder.uri.scheme === 'file' && fs.existsSync(path.join(folder.uri.fsPath, 'artisan')));
-}
-
 /** Роуты каждого Laravel-проекта окна. Загружаются при первом обращении. */
 export class RouteStore implements vscode.Disposable {
     private readonly changed = new vscode.EventEmitter<void>();
@@ -32,7 +28,7 @@ export class RouteStore implements vscode.Disposable {
 
     constructor() {
         const touched = (uri: vscode.Uri) => {
-            const folder = vscode.workspace.getWorkspaceFolder(uri);
+            const folder = laravelProjectFor(uri);
             const key = folder?.uri.toString();
             if (!folder || !key || !this.projects.has(key) || /[\\/]vendor[\\/]/.test(uri.fsPath) || !ROUTE_SOURCES.test(uri.fsPath)) return;
             clearTimeout(this.timers.get(key));
@@ -43,30 +39,30 @@ export class RouteStore implements vscode.Disposable {
         this.watcher.onDidDelete(touched);
     }
 
-    state(folder: vscode.WorkspaceFolder): RouteState {
+    state(folder: LaravelProject): RouteState {
         return this.project(folder);
     }
 
     /** Ждёт чтения файлов; ответ artisan придёт позже через onDidChange. */
-    async routes(folder: vscode.WorkspaceFolder): Promise<LaravelRoute[]> {
+    async routes(folder: LaravelProject): Promise<LaravelRoute[]> {
         const project = this.project(folder);
         await project.ready;
         return project.routes;
     }
 
-    async forAction(folder: vscode.WorkspaceFolder, controller: string, method: string): Promise<LaravelRoute[]> {
+    async forAction(folder: LaravelProject, controller: string, method: string): Promise<LaravelRoute[]> {
         const key = actionKey(controller, method);
         return (await this.routes(folder)).filter(route =>
             route.controller && route.method && actionKey(route.controller, route.method) === key);
     }
 
-    async refresh(folder: vscode.WorkspaceFolder): Promise<void> {
+    async refresh(folder: LaravelProject): Promise<void> {
         const project = this.projects.get(folder.uri.toString());
         if (!project) return void this.project(folder);
         await this.load(folder, project);
     }
 
-    private project(folder: vscode.WorkspaceFolder): Project {
+    private project(folder: LaravelProject): Project {
         const key = folder.uri.toString();
         let project = this.projects.get(key);
         if (!project) {
@@ -77,7 +73,7 @@ export class RouteStore implements vscode.Disposable {
         return project;
     }
 
-    private async load(folder: vscode.WorkspaceFolder, project: Project): Promise<void> {
+    private async load(folder: LaravelProject, project: Project): Promise<void> {
         const version = ++project.version;
         project.loading = true;
         const scanning = this.scan(folder);
@@ -105,7 +101,7 @@ export class RouteStore implements vscode.Disposable {
         this.changed.fire();
     }
 
-    private async artisan(folder: vscode.WorkspaceFolder): Promise<LaravelRoute[]> {
+    private async artisan(folder: LaravelProject): Promise<LaravelRoute[]> {
         const command = vscode.workspace.getConfiguration('phpIde', folder.uri).get<string>('artisan.command') || 'php artisan';
         const [file, ...args] = splitCommand(command);
         const { stdout } = await exec(file, [...args, 'route:list', '--json', '--no-ansi'], {
@@ -114,9 +110,9 @@ export class RouteStore implements vscode.Disposable {
         return parseRouteList(stdout);
     }
 
-    private async scan(folder: vscode.WorkspaceFolder) {
+    private async scan(folder: LaravelProject) {
         const files = await vscode.workspace.findFiles(
-            new vscode.RelativePattern(folder, '**/{routes,Routes}/**/*.php'), '**/{vendor,node_modules,storage}/**');
+            new vscode.RelativePattern(folder.uri, '**/{routes,Routes}/**/*.php'), '**/{vendor,node_modules,storage}/**');
         const routes: LaravelRoute[] = [];
         /** Запасная строка для роутов, которые не удалось разобрать: первое упоминание контроллера. */
         const mentions = new Map<string, { file: string; line: number }>();
@@ -157,7 +153,7 @@ function errorText(reason: unknown): string {
     return (error.stderr?.trim() || error.stdout?.trim() || error.message).replace(/\s+/g, ' ').slice(0, 300);
 }
 
-export async function openLocation(folder: vscode.WorkspaceFolder, location: { file: string; line: number }): Promise<void> {
+export async function openLocation(folder: LaravelProject, location: { file: string; line: number }): Promise<void> {
     const uri = vscode.Uri.file(path.resolve(folder.uri.fsPath, location.file));
     const position = new vscode.Position(location.line, 0);
     await vscode.window.showTextDocument(uri, { selection: new vscode.Range(position, position) });

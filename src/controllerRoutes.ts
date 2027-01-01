@@ -1,17 +1,14 @@
 import * as vscode from 'vscode';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
+import { LaravelProject, laravelProjectFor } from './laravelProject';
 import { RouteStore, openLocation } from './routeStore';
 import { LaravelRoute, controllerMethods, routeTitle } from './routes';
 
-function laravelFolder(uri: vscode.Uri): vscode.WorkspaceFolder | undefined {
-    const folder = vscode.workspace.getWorkspaceFolder(uri);
-    return folder?.uri.scheme === 'file' && !/[\\/]vendor[\\/]/.test(uri.fsPath) &&
-        fs.existsSync(path.join(folder.uri.fsPath, 'artisan')) ? folder : undefined;
+function laravelFolder(uri: vscode.Uri): LaravelProject | undefined {
+    return /[\\/]vendor[\\/]/.test(uri.fsPath) ? undefined : laravelProjectFor(uri);
 }
 
 /** Открывает роут; если их несколько — предлагает выбрать. */
-async function openRoute(folder: vscode.WorkspaceFolder, routes: LaravelRoute[]): Promise<void> {
+async function openRoute(folder: LaravelProject, routes: LaravelRoute[]): Promise<void> {
     const known = routes.filter(route => route.location);
     if (!known.length) {
         void vscode.window.showInformationMessage('PHP IDE: не удалось найти этот роут в файлах проекта.');

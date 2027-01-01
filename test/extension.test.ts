@@ -32,7 +32,7 @@ test('Расширение на изолированных папках с им�
     let enabled = false;
     const noop = () => {};
     const vscode = {
-        Uri: { file }, Position: class {}, Selection: class {}, Range: class {},
+        Uri: { file }, Position: class {}, Selection: class {}, Range: class {}, TextEdit: class {},
         CompletionItemKind: { Field: 4 }, CompletionItem: class { constructor(public label: string, public kind: number) {} },
         RelativePattern: class { constructor(public base: typeof folders[number]) {} },
         Disposable: { from: () => ({ dispose: noop }) },

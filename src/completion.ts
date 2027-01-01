@@ -1,9 +1,11 @@
 import * as vscode from 'vscode';
+import * as path from 'node:path';
 import { ClassKind, ClassSymbol, FunctionSymbol, indexPhpFile } from './phpIndexer';
 import { maskPhp, phpNames } from './phpText';
 import {
     EloquentIndex, LaravelApi, eloquentSuggestions, indexMigration, indexModel, loadLaravelApi, newEloquentIndex,
 } from './eloquentCompletion';
+import { ClassNamePosition, classNamePosition, insertClass } from './classNames';
 import { laravelProjectFor } from './laravelProject';
 import { contractSuggestions } from './laravelContracts';
 
@@ -191,6 +193,8 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
     async provideCompletionItems(
         document: vscode.TextDocument, position: vscode.Position, token: vscode.CancellationToken,
         context: vscode.CompletionContext, fromPhpactor = false,
+        /** Классы из индекса Phpactor, включая vendor: полные имена. */
+        externalClasses?: (query: string) => Promise<string[]>,
     ): Promise<vscode.CompletionItem[] | undefined> {
         const folder = vscode.workspace.getWorkspaceFolder(document.uri);
         if (!folder || document.languageId !== 'php') return;
@@ -201,7 +205,8 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
         const member = /(?:->|::)\s*\w*$/.test(before);
         // Phpactor объединяет подсказки методов через middleware. Строковые
         // аргументы запрашиваются отдельно, в т.ч. при вводе кавычки.
-        if (fromPhpactor ? !member : this.phpactor.has(key) && !argument) return;
+        const className = argument || member ? undefined : classNamePosition(before);
+        if (fromPhpactor ? !member && !className : this.phpactor.has(key) && !argument) return;
         if (!argument && ["'", '"', '.'].includes(context.triggerCharacter ?? '')) return;
         if (context.triggerCharacter === '$' && !/::\s*\$$/.test(before)) return;
 
@@ -219,7 +224,7 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
             }
             api = await pending;
         }
-        if ((!api && (argument || fromPhpactor)) || token.isCancellationRequested) return;
+        if ((!api && (argument || (fromPhpactor && !className))) || token.isCancellationRequested) return;
         let building = this.indexes.get(key);
         if (!building) {
             building = buildWorkspaceIndex(folder);
@@ -245,6 +250,15 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
                     return item;
                 });
             }
+        }
+        if (className) {
+            // Phpactor ищет классы с учётом регистра: на `prod` он не предлагает Product.
+            const external = className.kind !== 'declaration' && className.prefix.length > 2
+                ? await externalClasses?.(className.prefix).catch(() => []) : undefined;
+            if (token.isCancellationRequested) return;
+            const classes = this.classItems(document, position, className, index, external ?? []);
+            if (fromPhpactor || className.kind !== 'reference') return classes;
+            return [...classes, ...this.functionItems(index, className.prefix)];
         }
         if (argument || fromPhpactor) return;
         // 1. $var->... / $var?->...
@@ -293,8 +307,7 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
             return cls ? staticItems(cls) : undefined;
         }
 
-        // 3. Имена классов и функций.
-        return this.symbolItems(index, before);
+        return undefined;
     }
 
     private memberItems(
@@ -366,25 +379,51 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
         return items.slice(0, MAX_ITEMS);
     }
 
-    private symbolItems(index: WorkspaceIndex, before: string): vscode.CompletionItem[] {
-        const wordMatch = before.match(/([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)$/);
-        const prefix = (wordMatch ? wordMatch[1] : '').toLowerCase();
-        const items: vscode.CompletionItem[] = [];
-
-        for (const cls of index.classes.values()) {
-            if (prefix && !cls.name.toLowerCase().startsWith(prefix)) {
-                continue;
-            }
-            const item = new vscode.CompletionItem(cls.name, CLASS_KIND_MAP[cls.kind]);
-            item.insertText = cls.name;
-            item.detail = cls.fqcn;
-            item.sortText = `0_${cls.name}`;
-            items.push(item);
-            if (items.length >= MAX_ITEMS) {
-                return items;
-            }
+    private classItems(
+        document: vscode.TextDocument, position: vscode.Position, { prefix, kind }: ClassNamePosition,
+        index: WorkspaceIndex, external: string[],
+    ): vscode.CompletionItem[] {
+        if (kind === 'declaration') {
+            // По PSR-4 имя класса совпадает с именем файла.
+            const name = path.basename(document.uri.fsPath, '.php');
+            if (!/^[A-Za-z_]\w*$/.test(name) || !name.toLowerCase().startsWith(prefix.toLowerCase())) return [];
+            const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Class);
+            item.detail = 'имя файла';
+            item.preselect = true;
+            item.sortText = '!' + name;
+            return [item];
         }
+        const content = document.getText();
+        const found = new Map<string, { fqcn: string; kind: ClassKind; own: boolean }>();
+        for (const cls of index.classes.values()) {
+            found.set(cls.fqcn.toLowerCase(), { fqcn: cls.fqcn, kind: cls.kind, own: true });
+        }
+        for (const fqcn of external) {
+            if (!found.has(fqcn.toLowerCase())) found.set(fqcn.toLowerCase(), { fqcn, kind: 'class', own: false });
+        }
+        const items: vscode.CompletionItem[] = [];
+        for (const cls of found.values()) {
+            const name = cls.fqcn.split('\\').pop()!;
+            if (!name.toLowerCase().startsWith(prefix.toLowerCase())) continue;
+            // Пространство имён видно в списке сразу: одинаковых имён вроде Collection много.
+            const item = new vscode.CompletionItem({ label: name, description: cls.fqcn.split('\\').slice(0, -1).join('\\') }, CLASS_KIND_MAP[cls.kind]);
+            const { text, use } = insertClass(content, cls.fqcn, kind, fqcn => index.classes.has(fqcn.toLowerCase()));
+            item.insertText = text;
+            if (use) {
+                const at = new vscode.Position(use.line, 0);
+                item.additionalTextEdits = [new vscode.TextEdit(new vscode.Range(at, at), use.text)];
+            }
+            item.detail = cls.fqcn;
+            item.sortText = (cls.own ? '0_' : '1_') + name;
+            items.push(item);
+            if (items.length >= MAX_ITEMS) break;
+        }
+        return items;
+    }
 
+    private functionItems(index: WorkspaceIndex, word: string): vscode.CompletionItem[] {
+        const prefix = word.toLowerCase();
+        const items: vscode.CompletionItem[] = [];
         const seenFunctions = new Set<string>();
         for (const fn of index.functions) {
             const key = fn.fqcn.toLowerCase();

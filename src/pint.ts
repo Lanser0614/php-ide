@@ -36,6 +36,7 @@ export async function runPint(command: string[], root: string, config: string, n
             execFile(command[0], [...command.slice(1), '--config=' + config, '--no-interaction', '--format=json', file],
                 { cwd: root, timeout: 30000, maxBuffer: 4 * 1024 * 1024 }, (error, stdout, stderr) => {
                     if (!error) return resolve();
+                    if (error.code as unknown === 'ENOENT') return reject(error);
                     const message = stdout.match(/"message":\s*"((?:[^"\\]|\\.)*)"/)?.[1];
                     reject(new Error(message ? JSON.parse(`"${message}"`) as string
                         : error.killed ? 'Pint не ответил за 30 секунд' : (stderr.trim() || stdout.trim() || error.message).slice(0, 300)));

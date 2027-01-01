@@ -173,7 +173,7 @@
         "phpIde.pint.command": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Команда запуска Laravel Pint. Пусто — `vendor/bin/pint` проекта, затем глобальный `pint`. Команда должна видеть временные файлы этого компьютера, поэтому запуск внутри контейнера не подойдёт."
+          "markdownDescription": "Команда запуска Laravel Pint. Пусто — `vendor/bin/pint` проекта, а если его нет, Pint из расширения. Команда должна видеть временные файлы этого компьютера, поэтому запуск внутри контейнера не подойдёт."
         },
         "phpIde.routes.codeLens": {
           "type": "boolean",
@@ -193,7 +193,7 @@
     "watch": "tsc -watch -p ./",
     "test": "npm run compile && node --test out/test/*.test.js",
     "package": "npx --yes @vscode/vsce package --allow-missing-repository",
-    "vscode:prepublish": "npm run compile"
+    "vscode:prepublish": "npm run compile && node scripts/fetch-pint.js"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"

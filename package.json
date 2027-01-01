@@ -14,6 +14,7 @@
   ],
   "activationEvents": [
     "onLanguage:php",
+    "workspaceContains:composer.json",
     "onCommand:phpIde.createClass",
     "onCommand:php-ide-update",
     "workspaceContains:**/*.php"
@@ -30,6 +31,14 @@
         "label": "PHPStorm Darcula (PHP IDE)",
         "uiTheme": "vs-dark",
         "path": "./themes/phpstorm-darcula.json"
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "php-ide-icons",
+        "label": "PHP IDE Icons",
+        "path": "./out/php-ide-icon-theme.json",
+        "_watch": true
       }
     ],
     "commands": [
@@ -100,7 +109,7 @@
     }
   },
   "scripts": {
-    "compile": "tsc -p ./",
+    "compile": "tsc -p ./ && node out/src/iconTheme.js",
     "watch": "tsc -watch -p ./",
     "test": "npm run compile && node --test out/test/*.test.js",
     "package": "npx --yes @vscode/vsce package --allow-missing-repository",

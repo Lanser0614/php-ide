@@ -11,7 +11,7 @@ import zipfile
 INSTALLER = Path(__file__).resolve().parents[1] / "install.sh"
 PROFILE = "PHP Laravel developer"
 THEME = "PHPStorm Islands Dark (PHP IDE)"
-ICONS = "a-file-icon-vscode"
+ICONS = "php-ide-icons"
 
 
 class ProfileInstallerTest(unittest.TestCase):

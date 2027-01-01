@@ -4,7 +4,7 @@
 
 ## Установка из GitHub в профиль PHP Laravel developer
 
-Понадобятся Code OSS или VS Code с командой `code` и GitHub CLI (`gh`) с доступом к [приватному репозиторию](https://github.com/Lanser0614/php-ide). На новом компьютере войдите через `gh auth login`, если ещё не авторизованы.
+Репозиторий публичный: нужны только Code OSS/VS Code с командой `code` и `curl`. GitHub CLI и авторизация не обязательны.
 
 **Первое использование.** Создайте отдельный профиль и дождитесь открытия пустого окна. Если профиль уже существует, пропустите этот шаг.
 
@@ -12,30 +12,53 @@
 code --new-window --profile "PHP Laravel developer"
 ```
 
-**Установка и обновление.** Запустите из любой папки. Команда скачает готовый VSIX последнего стабильного релиза во временный каталог. Сборка через npm не требуется.
+**Установка и обновление.** Команда скачает последний стабильный VSIX и поставит его в профиль. Сборка через npm не требуется.
 
 ```sh
-dest="$(mktemp -d)" &&
-gh release download --repo Lanser0614/php-ide --pattern php-ide.vsix --dir "$dest" &&
-code --profile "PHP Laravel developer" --install-extension "$dest/php-ide.vsix" --force
+curl -fsSL -o /tmp/php-ide.vsix \
+  https://github.com/Lanser0614/php-ide/releases/latest/download/php-ide.vsix
+code --profile "PHP Laravel developer" --install-extension /tmp/php-ide.vsix --force
 ```
 
-Проверьте версию и откройте проект, выполнив команды из корня Laravel-приложения. Последняя команда привяжет выбранный профиль к этой папке.
+Проверьте версию и откройте проект (последняя команда привяжет профиль к папке):
 
 ```sh
 code --profile "PHP Laravel developer" --list-extensions --show-versions | grep -F 'local.php-ide@'
 code --profile "PHP Laravel developer" .
 ```
 
-Если окно уже открыто, выполните `Developer: Reload Window`. Для ручной установки скачайте `php-ide.vsix` из [последнего релиза](https://github.com/Lanser0614/php-ide/releases/latest) и вызовите `Extensions: Install from VSIX...` в нужном профиле.
+Если окно уже открыто, выполните `Developer: Reload Window`. Для ручной установки: скачайте `php-ide.vsix` из [последнего релиза](https://github.com/Lanser0614/php-ide/releases/latest) и вызовите `Extensions: Install from VSIX...` в нужном профиле.
 
-Есть и готовый скрипт `install.sh` в репозитории — он ставит профиль, расширение, Atom Material Icons, IntelliJ keymap и тему. С флагом `INSTALL_LSP=1` он дополнительно установит LSP-серверы (phpactor phar + `composer global require laravel/lsp`):
+> **Важно:** после установки убедитесь, что расширение включено. Откройте **Extensions → Installed**, найдите **«PHP IDE (прототип)»** и, если оно в состоянии Disabled, нажмите **Enable**, затем `Developer: Reload Window`. Без включённого расширения его темы («PHPStorm Islands Dark (PHP IDE)»), команда «PHP: Новый класс» и семантическая подсветка не загрузятся.
+
+**Полная установка скриптом.** Готовый `install.sh` ставит профиль, расширение, Atom Material Icons, IntelliJ keymap и тему; с `INSTALL_LSP=1` — ещё phpactor и laravel/lsp:
 
 ```sh
-INSTALL_LSP=1 ./install.sh
+curl -fsSL https://raw.githubusercontent.com/Lanser0614/php-ide/master/install.sh | INSTALL_LSP=1 bash
 ```
 
-Без этого флага Phpactor и Laravel LSP устанавливаются отдельно (раздел ниже).
+> `install.sh` внутри использует `gh` для скачивания релиза и keymap, поэтому для него нужен `gh auth login`. Вариант с `curl` + `code --install-extension` выше работает без авторизации.
+
+### Обновление после `git push`
+
+Чтобы обновление стало доступно на других компьютерах, его нужно выпустить релизом: поднимите `version` в `package.json`, закоммитьте и отправьте тег `v*` — GitHub Actions соберёт и опубликует новый `php-ide.vsix`.
+
+```sh
+git add . && git commit -m "v0.0.3"
+git tag v0.0.3 && git push origin master v0.0.3
+```
+
+На компьютере с уже установленным расширением повторите ту же команду установки — скачается новый релиз, а `--force` обновит расширение:
+
+```sh
+curl -fsSL -o /tmp/php-ide.vsix \
+  https://github.com/Lanser0614/php-ide/releases/latest/download/php-ide.vsix
+code --profile "PHP Laravel developer" --install-extension /tmp/php-ide.vsix --force
+```
+
+Затем `Developer: Reload Window`. Если просто запушить код без нового тега — релиз останется прежним, и установка скачает старую версию.
+
+Обновить можно и прямо из редактора: `Ctrl+Shift+P` → **`php-ide-update`** (в палитре «PHP IDE: php-ide-update»; команда качает последний `php-ide.vsix` с GitHub и ставит его в профиль из настройки `phpIde.update.profile`, по умолчанию `PHP Laravel developer`).
 
 ## Что уже умеет
 

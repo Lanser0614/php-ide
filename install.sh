@@ -278,6 +278,7 @@ def main():
         install_lsp()
     configure(settings)
     print("Профиль готов. В открытом окне выполните Developer: Reload Window.")
+    print("Если темы/команды не появились: Extensions -> Installed -> включите «PHP IDE (прототип)» (Enable), затем Reload Window.")
     print('Открыть проект: ' + CODE + ' --profile "' + PROFILE + '" .')
 
 

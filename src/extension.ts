@@ -14,6 +14,9 @@ import {
 import { startLanguageServers, stopLanguageServers } from './lsp';
 import { registerBuiltinCompletion } from './completion';
 import { registerSemanticHighlighting } from './semanticProvider';
+import { registerRouteDefinition } from './routeDefinition';
+import { registerClassFileDecorations } from './fileIcons';
+import { registerUpdateCommand } from './update';
 
 interface ProjectContext {
     root: string;
@@ -22,6 +25,8 @@ interface ProjectContext {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+    // Регистрируем команду обновления первой — тесты подменяют handler по последнему registerCommand.
+    context.subscriptions.push(registerUpdateCommand());
     const completion = registerBuiltinCompletion();
     context.subscriptions.push(
         completion,
@@ -33,6 +38,8 @@ export function activate(context: vscode.ExtensionContext): void {
     if (config.get<boolean>('semanticHighlighting.enabled', true)) {
         context.subscriptions.push(registerSemanticHighlighting());
     }
+    context.subscriptions.push(registerRouteDefinition());
+    context.subscriptions.push(registerClassFileDecorations());
     // LSP-серверы стартуют в фоне, чтобы не задерживать активацию расширения.
     void startLanguageServers(context, completion).catch((error: Error) =>
         vscode.window.showWarningMessage('PHP IDE: ' + error.message));

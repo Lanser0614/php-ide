@@ -37,14 +37,21 @@ test('Расширение на изолированных папках с им�
         RelativePattern: class { constructor(public base: typeof folders[number]) {} },
         Disposable: { from: () => ({ dispose: noop }) },
         commands: { registerCommand: (_: string, handler: typeof create) => { create = handler; } },
-        languages: { registerCompletionItemProvider: (_: unknown, value: CompletionItemProvider) => { provider = value; } },
+        languages: {
+            registerCompletionItemProvider: (_: unknown, value: CompletionItemProvider) => { provider = value; },
+            registerDefinitionProvider: () => ({ dispose: noop }),
+            registerDocumentSemanticTokensProvider: () => ({ dispose: noop }),
+        },
+        EventEmitter: class { event = noop; fire = noop; },
+        ThemeColor: class {},
         workspace: {
             workspaceFolders: folders,
             getConfiguration: () => ({ get: (key: string) => key.endsWith('.path') ? process.execPath :
                 key === 'phpactor.enabled' && enabled }),
             getWorkspaceFolder: (uri: Uri) => folders.find(f => uri.fsPath.startsWith(f.uri.fsPath)),
             createFileSystemWatcher: () => ({ onDidCreate: noop, onDidChange: noop, onDidDelete: noop }),
-            onDidSaveTextDocument: noop, openTextDocument: async (uri: Uri) => uri,
+            onDidSaveTextDocument: noop, onDidCreateFiles: noop, onDidDeleteFiles: noop, onDidRenameFiles: noop,
+            openTextDocument: async (uri: Uri) => uri,
             findFiles: async (pattern: { base: typeof folders[number] }) => {
                 const folder = path.join(pattern.base.uri.fsPath, 'extra');
                 return fs.readdirSync(folder).map(name => file(path.join(folder, name)));
@@ -61,6 +68,7 @@ test('Расширение на изолированных папках с им�
             showTextDocument: async () => ({ revealRange: noop }),
             showInformationMessage: noop, showWarningMessage: (message: string) => { warnings.push(message); },
             createOutputChannel: () => ({ appendLine: noop }),
+            registerFileDecorationProvider: () => ({ dispose: noop }),
         },
     };
     class FakeClient {

@@ -14,7 +14,8 @@
   ],
   "activationEvents": [
     "onLanguage:php",
-    "onCommand:phpIde.createClass"
+    "onCommand:phpIde.createClass",
+    "onCommand:php-ide-update"
   ],
   "main": "./out/src/extension.js",
   "contributes": {
@@ -34,6 +35,11 @@
       {
         "command": "phpIde.createClass",
         "title": "PHP: Новый класс"
+      },
+      {
+        "command": "php-ide-update",
+        "title": "php-ide-update",
+        "category": "PHP IDE"
       }
     ],
     "menus": {
@@ -42,6 +48,12 @@
           "command": "phpIde.createClass",
           "when": "explorerResourceIsFolder && resourceScheme == file",
           "group": "navigation@100"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "php-ide-update",
+          "when": "extension == local.php-ide"
         }
       ]
     },
@@ -83,6 +95,11 @@
           "type": "boolean",
           "default": true,
           "description": "Семантическая подсветка PHP (классы, методы, свойства, переменные, параметры, константы, namespace)."
+        },
+        "phpIde.update.profile": {
+          "type": "string",
+          "default": "PHP Laravel developer",
+          "description": "Имя профиля, в который «Проверить обновления» устанавливает новую версию расширения."
         }
       }
     }

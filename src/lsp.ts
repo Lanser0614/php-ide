@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+import type { CompletionItem } from 'vscode';
+import { classNamePosition } from './classNames';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -12,6 +14,8 @@ import {
     LanguageClient,
     LanguageClientOptions,
     ServerOptions,
+    SymbolInformation,
+    SymbolKind,
 } from 'vscode-languageclient/node';
 
 const clients: LanguageClient[] = [];
@@ -177,7 +181,7 @@ async function safeStart(client: LanguageClient, name: string): Promise<boolean>
 
 function phpactorMiddleware(
     folder: vscode.WorkspaceFolder, command: string, provider: BuiltinPhpCompletionProvider,
-    restart: () => Promise<void>,
+    restart: () => Promise<void>, symbols: (query: string) => Promise<string[]>,
 ): LanguageClientOptions['middleware'] {
     let checking = false;
     let lastCheck = 0;
@@ -189,17 +193,22 @@ function phpactorMiddleware(
             provider.phpactor.add(folder.uri.toString());
             const [native, extra] = await Promise.all([
                 next(document, position, context, token),
-                provider.provideCompletionItems(document, position, token, context, true),
+                provider.provideCompletionItems(document, position, token, context, true, symbols),
             ]);
-            if (!extra?.length || token.isCancellationRequested) return native;
-            if (!native) return extra;
+            if (token.isCancellationRequested) return native;
+            // Список классов зависит от длины слова, поэтому просим запросить его заново при вводе.
+            const typing = classNamePosition(document.getText().slice(0, document.offsetAt(position)));
+            const done = (items: CompletionItem[]) => typing ? { items, isIncomplete: true } : items;
+            if (!extra?.length) return typing && native ? done(Array.isArray(native) ? native : native.items) : native;
+            if (!native) return done(extra);
             const items = Array.isArray(native) ? native : native.items;
             const labels = new Set(items.map(item =>
-                (typeof item.label === 'string' ? item.label : item.label.label).split('(')[0].toLowerCase()));
+                (typeof item.label === 'string' ? item.label : item.label.label).split('(')[0].trim().toLowerCase()));
             for (const item of extra) {
-                if (typeof item.label === 'string' && !labels.has(item.label.toLowerCase())) items.push(item);
+                const label = typeof item.label === 'string' ? item.label : item.label.label;
+                if (!labels.has(label.toLowerCase())) items.push(item);
             }
-            return native;
+            return typing ? done(items) : native;
         },
         handleDiagnostics(uri, diagnostics, next) {
             // Реальная ошибка остаётся видимой. Сервер сам обновит диагностику после переиндексации.
@@ -258,6 +267,9 @@ export async function startLanguageServers(
                         documentSelector, workspaceFolder: folder,
                         middleware: phpactorMiddleware(folder, command, provider, async () => {
                             if (client.isRunning() && clients.includes(client)) await client.restart();
+                        }, async query => {
+                            const found = await client.sendRequest<SymbolInformation[] | null>('workspace/symbol', { query });
+                            return (found ?? []).filter(item => item.kind === SymbolKind.Class).map(item => item.name);
                         }),
                     },
                 );

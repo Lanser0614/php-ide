@@ -96,7 +96,7 @@ function extraBinDirs(): string[] {
  * Ищет бинарь: абсолютный путь -> PATH -> глобальный bin-dir Composer и ~/.local/bin.
  * Возвращает найденный путь или undefined.
  */
-function findBinary(command: string, root: string): string | undefined {
+export function findBinary(command: string, root: string): string | undefined {
     if (path.isAbsolute(command)) {
         return fs.existsSync(command) ? command : undefined;
     }

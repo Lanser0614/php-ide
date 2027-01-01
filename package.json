@@ -43,7 +43,17 @@
         "_watch": true
       }
     ],
+    "configurationDefaults": {
+      "[php]": {
+        "editor.defaultFormatter": "local.php-ide",
+        "editor.formatOnSave": true
+      }
+    },
     "commands": [
+      {
+        "command": "phpIde.createPintConfig",
+        "title": "PHP: Настроить правила форматирования (pint.json)"
+      },
       {
         "command": "phpIde.createClass",
         "title": "PHP: Новый класс"
@@ -159,6 +169,11 @@
           "type": "string",
           "default": "php artisan",
           "markdownDescription": "Команда запуска artisan из корня проекта. Для Docker: `docker compose exec -T app php artisan`, где `app` — имя сервиса."
+        },
+        "phpIde.pint.command": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Команда запуска Laravel Pint. Пусто — `vendor/bin/pint` проекта, затем глобальный `pint`. Команда должна видеть временные файлы этого компьютера, поэтому запуск внутри контейнера не подойдёт."
         },
         "phpIde.routes.codeLens": {
           "type": "boolean",

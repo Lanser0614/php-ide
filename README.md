@@ -116,6 +116,20 @@ code --profile "PHP Laravel developer" --install-extension /tmp/php-ide.vsix --f
 
 Поиск бинарей: абсолютный путь из настроек → `PATH` → глобальный `vendor/bin` Composer (`~/.config/composer/vendor/bin`, `~/.composer/vendor/bin`, `%APPDATA%/Composer/vendor/bin`) → `~/.local/bin`, `~/bin` (на Windows — `~/scoop/shims`). Последние важны, если VS Code запущен из GUI с урезанным `PATH`.
 
+### Форматирование (Laravel Pint)
+
+PHP-файл форматируется при сохранении (`Ctrl+S` / `Cmd+S`) или командой `Format Document`. Остальные файлы проекта не меняются. Нужен Pint: `composer require laravel/pint --dev`, в новых проектах Laravel он уже есть.
+
+Правила по умолчанию лежат в `config/pint.json` расширения. Чтобы изменить их, выполните **«PHP: Настроить правила форматирования (pint.json)»**: в корне проекта появится `pint.json` с этими правилами. Если такой файл есть, используется только он, поэтому результат совпадает с `vendor/bin/pint` в терминале и CI.
+
+`new_with_braces` — старое имя правила. В новых версиях Pint пресет `laravel` перекрывает его правилом `new_with_parentheses`, поэтому для скобок в `new Foo()` меняйте именно `new_with_parentheses`.
+
+Отключить форматирование при сохранении:
+
+```json
+"[php]": { "editor.formatOnSave": false }
+```
+
 ### Имена классов
 
 Подсказки классов не зависят от регистра: на `prod` предлагается `Product`. Сначала идут классы проекта, затем `vendor` (от трёх букв, через индекс Phpactor). При выборе строка `use` добавляется сама; если такое короткое имя уже занято, вставляется полное. После `class` предлагается имя файла.

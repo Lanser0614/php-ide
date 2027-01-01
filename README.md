@@ -98,6 +98,10 @@ code --profile "PHP Laravel developer" --install-extension /tmp/php-ide.vsix --f
 
 Поиск бинарей: абсолютный путь из настроек → `PATH` → глобальный `vendor/bin` Composer (`~/.config/composer/vendor/bin`, `~/.composer/vendor/bin`, `%APPDATA%/Composer/vendor/bin`) → `~/.local/bin`, `~/bin` (на Windows — `~/scoop/shims`). Последние важны, если VS Code запущен из GUI с урезанным `PATH`.
 
+### Методы за интерфейсами Laravel
+
+`Storage::disk()` по PHPDoc возвращает интерфейс, в котором нет, например, `download()`, хотя реальный класс его содержит. Расширение проверяет такой метод в исходниках установленного Laravel: если он есть в классе-реализации, ложная ошибка Phpactor скрывается, а метод появляется в автодополнении после вызова фасада. Опечатки по-прежнему подчёркиваются. Список интерфейсов — в `src/laravelContracts.ts`.
+
 ### Методы Eloquent
 
 Откройте корень Laravel-проекта с установленными зависимостями Composer. Подсказки Eloquent работают с Phpactor и отдельно от него. Для вызова вручную нажмите Ctrl+Space после стрелки, двойного двоеточия или внутри первого строкового аргумента.

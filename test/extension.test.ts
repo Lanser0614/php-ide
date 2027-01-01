@@ -149,6 +149,15 @@ test('Расширение на изолированных папках с им�
         started[0].middleware!.handleDiagnostics!(file(src) as Uri, diagnostics as import('vscode').Diagnostic[],
             (_, values) => { sent = values; });
         assert.equal(sent, diagnostics);
+
+        const adapter = path.join(root, 'vendor/laravel/framework/src/Illuminate/Filesystem/FilesystemAdapter.php');
+        fs.mkdirSync(path.dirname(adapter), { recursive: true });
+        fs.writeFileSync(adapter, '<?php\nclass FilesystemAdapter { public function download() {} }');
+        const contract = ['download', 'downlod'].map(name => ({ source: 'phpactor',
+            message: `Method "${name}" does not exist on interface "Illuminate\\Contracts\\Filesystem\\Filesystem"` }));
+        const received = await new Promise(resolve => started[0].middleware!.handleDiagnostics!(
+            file(src) as Uri, contract as import('vscode').Diagnostic[], (_, values) => resolve(values)));
+        assert.deepEqual(received, [contract[1]]);
     });
     await t.test('Phpactor и дополнение Eloquent сохраняют родные подсказки без дублей', async () => {
         const builderDir = path.join(root, 'vendor/laravel/framework/src/Illuminate/Database/Eloquent');

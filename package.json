@@ -47,12 +47,23 @@
         "title": "PHP: Новый класс"
       },
       {
+        "command": "phpIde.goToRoute",
+        "title": "PHP: Перейти к роуту"
+      },
+      {
         "command": "php-ide-update",
         "title": "php-ide-update",
         "category": "PHP IDE"
       }
     ],
     "menus": {
+      "editor/context": [
+        {
+          "command": "phpIde.goToRoute",
+          "when": "editorLangId == php && resourcePath =~ /Controller\\.php$/",
+          "group": "navigation@100"
+        }
+      ],
       "explorer/context": [
         {
           "command": "phpIde.createClass",
@@ -99,6 +110,16 @@
           "type": "boolean",
           "default": true,
           "description": "Семантическая подсветка PHP (классы, методы, свойства, переменные, параметры, константы, namespace)."
+        },
+        "phpIde.artisan.command": {
+          "type": "string",
+          "default": "php artisan",
+          "markdownDescription": "Команда запуска artisan из корня проекта. Для Docker: `docker compose exec -T app php artisan`, где `app` — имя сервиса."
+        },
+        "phpIde.routes.codeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Показывать роуты над методами контроллеров."
         },
         "phpIde.update.profile": {
           "type": "string",

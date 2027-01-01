@@ -36,10 +36,11 @@ test('Расширение на изолированных папках с им�
         CompletionItemKind: { Field: 4 }, CompletionItem: class { constructor(public label: string, public kind: number) {} },
         RelativePattern: class { constructor(public base: typeof folders[number]) {} },
         Disposable: { from: () => ({ dispose: noop }) },
-        commands: { registerCommand: (_: string, handler: typeof create) => { create = handler; } },
+        commands: { registerCommand: (id: string, handler: typeof create) => { if (id === 'phpIde.createClass') create = handler; } },
         languages: {
             registerCompletionItemProvider: (_: unknown, value: CompletionItemProvider) => { provider = value; },
             registerDefinitionProvider: () => ({ dispose: noop }),
+            registerCodeLensProvider: () => ({ dispose: noop }),
             registerDocumentSemanticTokensProvider: () => ({ dispose: noop }),
         },
         EventEmitter: class { event = noop; fire = noop; },

@@ -15,6 +15,8 @@ import { startLanguageServers, stopLanguageServers } from './lsp';
 import { registerBuiltinCompletion } from './completion';
 import { registerSemanticHighlighting } from './semanticProvider';
 import { registerRouteDefinition } from './routeDefinition';
+import { RouteStore } from './routeStore';
+import { registerControllerRoutes } from './controllerRoutes';
 import { registerClassFileDecorations } from './fileIcons';
 import { registerUpdateCommand } from './update';
 
@@ -39,6 +41,8 @@ export function activate(context: vscode.ExtensionContext): void {
         context.subscriptions.push(registerSemanticHighlighting());
     }
     context.subscriptions.push(registerRouteDefinition());
+    const routes = new RouteStore();
+    context.subscriptions.push(routes, registerControllerRoutes(routes));
     context.subscriptions.push(registerClassFileDecorations(context));
     // LSP-серверы стартуют в фоне, чтобы не задерживать активацию расширения.
     void startLanguageServers(context, completion).catch((error: Error) =>

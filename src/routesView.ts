@@ -4,15 +4,16 @@ import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { parsePsr4 } from './classGenerator';
 import { openController } from './routeDefinition';
-import { RouteStore, laravelFolders, openLocation } from './routeStore';
+import { LaravelProject, laravelProjects } from './laravelProject';
+import { RouteStore, openLocation } from './routeStore';
 import { LaravelRoute, routeTitle } from './routes';
 
-interface Entry { folder: vscode.WorkspaceFolder; route: LaravelRoute }
+interface Entry { folder: LaravelProject; route: LaravelRoute }
 
 const actionText = (route: LaravelRoute) => route.controller
     ? route.controller.split('\\').pop() + (route.method === '__invoke' ? '' : '@' + route.method) : 'Замыкание';
 /** Роут пакета: замыкание из vendor или контроллер вне пространств имён проекта, не упомянутый в его файлах роутов. */
-function vendorFilter(folder: vscode.WorkspaceFolder): (route: LaravelRoute) => boolean {
+function vendorFilter(folder: LaravelProject): (route: LaravelRoute) => boolean {
     let prefixes = ['App\\'];
     try {
         prefixes = parsePsr4(fs.readFileSync(path.join(folder.uri.fsPath, 'composer.json'), 'utf8')).map(entry => entry.prefix);
@@ -65,11 +66,12 @@ class RoutesView implements vscode.WebviewViewProvider {
 
     update(): void {
         if (!this.view) return;
-        const folders = laravelFolders();
+        const folders = laravelProjects();
         const states = folders.map(folder => this.store.state(folder));
         this.entries = folders.flatMap((folder, i) => states[i].routes.map(route => ({ folder, route })));
         const vendor = new Map(folders.map(folder => [folder, vendorFilter(folder)]));
         void this.view.webview.postMessage({
+            empty: !folders.length,
             loading: states.some(state => state.loading),
             error: states.map(state => state.error).find(Boolean),
             routes: this.entries.map(({ folder, route }, id) => {
@@ -90,24 +92,23 @@ class RoutesView implements vscode.WebviewViewProvider {
 /** Вкладка «Laravel Routes» и быстрый поиск роутов из палитры. */
 export function registerRoutesView(context: vscode.ExtensionContext, store: RouteStore): vscode.Disposable {
     const view = new RoutesView(context.extensionUri, store);
-    const setContext = () => void vscode.commands.executeCommand('setContext', 'phpIde.isLaravel', laravelFolders().length > 0);
-    setContext();
     return vscode.Disposable.from(
         vscode.window.registerWebviewViewProvider('phpIde.routes', view),
         store.onDidChange(() => view.update()),
-        vscode.workspace.onDidChangeWorkspaceFolders(() => { setContext(); view.update(); }),
+        vscode.workspace.onDidChangeWorkspaceFolders(() => view.update()),
         vscode.workspace.onDidChangeConfiguration(event => {
             if (event.affectsConfiguration('phpIde.artisan.command')) {
-                for (const folder of laravelFolders()) void store.refresh(folder);
+                for (const folder of laravelProjects()) void store.refresh(folder);
             }
         }),
         vscode.commands.registerCommand('phpIde.refreshRoutes', async () => {
-            await Promise.all(laravelFolders().map(folder => store.refresh(folder)));
+            await Promise.all(laravelProjects().map(folder => store.refresh(folder)));
+            view.update();
         }),
         vscode.commands.registerCommand('phpIde.searchRoutes', async () => {
-            const folders = laravelFolders();
+            const folders = laravelProjects();
             if (!folders.length) {
-                void vscode.window.showInformationMessage('PHP IDE: в окне нет Laravel-проекта (файла artisan).');
+                void vscode.window.showInformationMessage('PHP IDE: в открытой папке не найден Laravel-проект (файл artisan).');
                 return;
             }
             const items = Promise.all(folders.map(async folder => {

@@ -4,6 +4,7 @@ import { maskPhp, phpNames } from './phpText';
 import {
     EloquentIndex, LaravelApi, eloquentSuggestions, indexMigration, indexModel, loadLaravelApi, newEloquentIndex,
 } from './eloquentCompletion';
+import { laravelProjectFor } from './laravelProject';
 import { contractSuggestions } from './laravelContracts';
 
 interface WorkspaceIndex {
@@ -181,7 +182,7 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
         const key = vscode.workspace.getWorkspaceFolder(uri)?.uri.toString();
         if (!key) return;
         if (/\/vendor\/(?:laravel\/framework|illuminate)\/|\/composer\.lock$/.test(uri.path)) {
-            this.apis.delete(key);
+            this.apis.clear();
         } else if (!uri.path.includes('/vendor/')) {
             this.indexes.delete(key);
         }
@@ -204,15 +205,17 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
         if (!argument && ["'", '"', '.'].includes(context.triggerCharacter ?? '')) return;
         if (context.triggerCharacter === '$' && !/::\s*\$$/.test(before)) return;
 
+        // В монорепозитории vendor лежит рядом с artisan, а не в корне окна.
+        const laravelRoot = (laravelProjectFor(document.uri) ?? folder).uri.fsPath;
         let api: LaravelApi | undefined;
         if (argument || member) {
-            let pending = this.apis.get(key);
+            let pending = this.apis.get(laravelRoot);
             if (!pending) {
-                pending = loadLaravelApi(folder.uri.fsPath).catch((error: Error) => {
+                pending = loadLaravelApi(laravelRoot).catch((error: Error) => {
                     console.warn('PHP IDE: ' + error.message);
                     return undefined;
                 });
-                this.apis.set(key, pending);
+                this.apis.set(laravelRoot, pending);
             }
             api = await pending;
         }
@@ -232,7 +235,7 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
             const variable = before.match(/\$(\w+)\s*\??->\s*\w*$/);
             const suggestions = eloquentSuggestions(before, index.eloquent, api,
                 variable ? firstClassType(resolveVariableType(before, variable[1]) ?? '') : undefined)
-                ?? (member ? await contractSuggestions(folder.uri.fsPath, before) : undefined);
+                ?? (member ? await contractSuggestions(laravelRoot, before) : undefined);
             if (suggestions?.length) {
                 return suggestions.map(value => {
                     const item = new vscode.CompletionItem(value.name,

@@ -15,6 +15,8 @@
   "activationEvents": [
     "onLanguage:php",
     "workspaceContains:composer.json",
+    "workspaceContains:*/artisan",
+    "workspaceContains:*/*/artisan",
     "onCommand:phpIde.createClass",
     "onCommand:php-ide-update",
     "workspaceContains:**/*.php"
@@ -79,8 +81,7 @@
         {
           "id": "phpIde.routes",
           "name": "Роуты",
-          "type": "webview",
-          "when": "phpIde.isLaravel"
+          "type": "webview"
         }
       ]
     },

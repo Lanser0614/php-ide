@@ -2,7 +2,9 @@
 
 Прототип PHP IDE для **Code OSS / VS Code**: создание классов по PSR-4, автодополнение через LSP и встроенный fallback-autocomplete.
 
+
 ## Установка из GitHub в профиль PHP Laravel developer
+
 
 Репозиторий публичный: нужны только Code OSS/VS Code с командой `code` и `curl`. GitHub CLI и авторизация не обязательны.
 

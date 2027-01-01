@@ -27,6 +27,16 @@ export interface GenerateClassOptions {
 }
 
 const IDENTIFIER = /^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*$/;
+// PHP допускает ключевые слова в сегментах namespace, но не в имени класса.
+const RESERVED = new Set((
+    'abstract and array as break callable case catch class clone const continue declare default die do ' +
+    'echo else elseif empty enddeclare endfor endforeach endif endswitch endwhile eval exit extends final ' +
+    'finally fn for foreach function global goto if implements include include_once instanceof insteadof ' +
+    'interface isset list match namespace new or print private protected public readonly require require_once ' +
+    'return static switch throw trait try unset use var while xor yield __halt_compiler ' +
+    'self parent int float bool string true false null void iterable object mixed never ' +
+    '__class__ __dir__ __file__ __function__ __line__ __method__ __namespace__ __trait__ __property__'
+).split(' '));
 
 export function normalizePrefix(prefix: string): string {
     let normalized = prefix.trim().replace(/^\\+/, '');
@@ -123,8 +133,18 @@ export function splitFqcn(input: string): ClassInfo {
         }
     }
     const shortName = parts[parts.length - 1];
+    if (RESERVED.has(shortName.toLowerCase())) {
+        throw new Error('Зарезервированное имя класса: ' + shortName);
+    }
     const namespace = parts.slice(0, -1).join('\\');
     return { namespace, shortName, fqcn: cleaned };
+}
+
+export function classInFolder(input: string, ns: string, folder: string, root: string) {
+    const relative = splitFqcn(input);
+    const info = splitFqcn([ns, relative.fqcn].filter(Boolean).join('\\'));
+    const file = path.join(folder, relative.fqcn.replace(/\\/g, '/') + '.php');
+    return { info, relativePath: path.relative(root, file).split(path.sep).join('/') };
 }
 
 /**
@@ -194,13 +214,13 @@ export function generateClassCode(options: GenerateClassOptions): string {
     const modifier = options.modifier ?? 'class';
     let declaration = `${modifier} ${options.shortName}`;
 
-    const parent = (options.extends ?? '').trim().replace(/^\\+/, '');
+    const parent = (options.extends ?? '').trim();
     if (parent) {
         declaration += ` extends ${parent}`;
     }
 
     const interfaces = (options.implements ?? [])
-        .map((item) => item.trim().replace(/^\\+/, ''))
+        .map((item) => item.trim())
         .filter(Boolean);
     if (interfaces.length > 0) {
         declaration += ` implements ${interfaces.join(', ')}`;

@@ -138,3 +138,13 @@ test('semantic: токены отсортированы и не пересека
         }
     }
 });
+
+test('semantic: закрывающий тег в строках, блоке комментария и heredoc не завершает PHP', () => {
+    const code = [
+        '<?php', '$a = "?>";', "$b = '?>';", '/* ?> */', '$text = <<<END', '?>', 'END;',
+        'class Visible {}', '// ?> class Outside {}', '<?php class Again {}',
+    ].join('\n');
+    const names = computeSemanticTokens(code).filter(t => t.type === 'class')
+        .map(t => code.split('\n')[t.line].slice(t.start, t.start + t.length));
+    assert.deepEqual(names, ['Visible', 'Again']);
+});

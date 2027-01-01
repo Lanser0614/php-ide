@@ -1,7 +1,12 @@
+import { maskPhp, phpNames } from './phpText';
+
 export type ClassKind = 'class' | 'interface' | 'trait' | 'enum';
 
 export interface MethodSymbol {
     name: string;
+    signature?: string;
+    summary?: string;
+    returns?: string;
     static: boolean;
     visibility: string;
 }
@@ -18,6 +23,7 @@ export interface ClassSymbol {
     fqcn: string;
     namespace: string;
     extends?: string;
+    parentFqcn?: string;
     methods: MethodSymbol[];
     properties: PropertySymbol[];
     constants: string[];
@@ -75,14 +81,16 @@ function findMatchingBrace(text: string, openIndex: number): number {
  * как встроенный fallback для autocomplete, когда PHP LSP не установлен.
  */
 export function indexPhpFile(content: string): FileIndex {
-    const namespaceMatch = content.match(/^\s*namespace\s+([^;{]+);/m);
-    const namespace = namespaceMatch ? namespaceMatch[1].trim().replace(/^\\+/, '') : '';
+    const source = content;
+    if (content.includes('<?')) content = maskPhp(content);
+    const names = phpNames(content);
+    const namespace = names.namespace;
 
     const classes: ClassSymbol[] = [];
     const classRanges: Array<{ start: number; end: number }> = [];
 
     const classRegex = new RegExp(
-        `^\\s*(?:(?:final|abstract|readonly)\\s+)*(class|interface|trait|enum)\\s+(${IDENT})(?:\\s+extends\\s+([\\\\A-Za-z0-9_\\x80-\\xff]+))?`,
+        `\\b(?:(?:final|abstract|readonly)\\s+)*(class|interface|trait|enum)\\s+(${IDENT})(?:\\s+extends\\s+([\\\\A-Za-z0-9_\\x80-\\xff]+))?`,
         'gm',
     );
     let match: RegExpExecArray | null;
@@ -104,10 +112,19 @@ export function indexPhpFile(content: string): FileIndex {
         let methodMatch: RegExpExecArray | null;
         while ((methodMatch = methodRegex.exec(body)) !== null) {
             const lineStart = body.lastIndexOf('\n', methodMatch.index) + 1;
-            const prefix = body.slice(lineStart, methodMatch.index);
+            const prefix = body.slice(Math.max(lineStart, body.lastIndexOf('}', methodMatch.index) + 1), methodMatch.index);
+            const start = openBrace + 1 + methodMatch.index;
+            const declaration = source.slice(start, start + 1000).match(/^function\s+&?\s*([^{;]+)/);
+            const signature = declaration?.[1].trim().replace(/\s+/g, ' ');
+            const doc = source.slice(Math.max(0, start - 1800), start)
+                .match(/\/\*\*((?:(?!\*\/)[\s\S])*)\*\/[\s\w]*$/)?.[1];
+            const summary = doc?.replace(/^[\s*]+/, '').split(/\r?\n/)[0].trim();
             const visibilityMatch = prefix.match(/\b(public|protected|private)\b/);
             methods.push({
                 name: methodMatch[1],
+                signature,
+                summary: summary?.startsWith('@') ? undefined : summary,
+                returns: doc?.match(/@return\s+(\S+)/)?.[1],
                 static: /\bstatic\b/.test(prefix),
                 visibility: visibilityMatch ? visibilityMatch[1] : 'public',
             });
@@ -144,7 +161,8 @@ export function indexPhpFile(content: string): FileIndex {
             name,
             fqcn: namespace ? `${namespace}\\${name}` : name,
             namespace,
-            extends: extendsName ? extendsName.replace(/^\\+/, '') : undefined,
+            extends: extendsName,
+            parentFqcn: extendsName && names.resolve(extendsName),
             methods,
             properties,
             constants,

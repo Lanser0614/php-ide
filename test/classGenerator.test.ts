@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
 import * as path from 'node:path';
 import {
+    classInFolder,
     generateClassCode,
     namespaceFromFolder,
     parsePsr4,
@@ -100,9 +101,27 @@ test('generateClassCode — final + extends + implements', () => {
         shortName: 'Stripe',
         modifier: 'final class',
         extends: '\\App\\Services\\Gateway',
-        implements: ['JsonSerializable', 'Countable'],
+        implements: ['\\JsonSerializable', 'Countable'],
     });
-    assert.match(code, /final class Stripe extends App\\Services\\Gateway implements JsonSerializable, Countable/);
+    assert.match(code, /final class Stripe extends \\App\\Services\\Gateway implements \\JsonSerializable, Countable/);
+});
+
+test('Проводник сохраняет выбранный каталог и требует относительное имя', () => {
+    const folder = '/project/extra/Models';
+    const ns = namespaceFromFolder(folder, '/project', parsePsr4(composer))!;
+    const target = classInFolder('Payment\\Invoice', ns, folder, '/project');
+    assert.equal(target.relativePath, 'extra/Models/Payment/Invoice.php');
+    assert.equal(target.info.fqcn, 'App\\Models\\Payment\\Invoice');
+    for (const input of ['', '   ', '\\', '/', 'A\\..\\Item']) {
+        assert.throws(() => classInFolder(input, ns, folder, '/project'));
+    }
+});
+
+test('Зарезервированные имена отклоняются только на месте имени класса', () => {
+    for (const name of ['Match', 'CLASS', 'sElf', 'null', 'string', 'yield', 'readonly']) {
+        assert.throws(() => splitFqcn('App\\' + name));
+    }
+    assert.equal(splitFqcn('App\\Match\\Product').shortName, 'Product');
 });
 
 test('generateClassCode — без namespace и strict_types', () => {

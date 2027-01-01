@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import {
     ClassModifier,
     Psr4Entry,
+    classInFolder,
     generateClassCode,
     namespaceFromFolder,
     parsePsr4,
@@ -21,8 +22,11 @@ interface ProjectContext {
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+    const completion = registerBuiltinCompletion();
     context.subscriptions.push(
-        vscode.commands.registerCommand('phpIde.createClass', (resource?: vscode.Uri) => createClass(resource)),
+        completion,
+        vscode.commands.registerCommand('phpIde.createClass', (resource?: vscode.Uri) =>
+            createClass(resource, completion.invalidate)),
     );
 
     const config = vscode.workspace.getConfiguration('phpIde');
@@ -30,12 +34,8 @@ export function activate(context: vscode.ExtensionContext): void {
         context.subscriptions.push(registerSemanticHighlighting());
     }
     // LSP-серверы стартуют в фоне, чтобы не задерживать активацию расширения.
-    // Если phpactor недоступен — включаем встроенный fallback-autocomplete.
-    void startLanguageServers(context).then((phpactorStarted) => {
-        if (!phpactorStarted) {
-            context.subscriptions.push(registerBuiltinCompletion());
-        }
-    });
+    void startLanguageServers(context, completion).catch((error: Error) =>
+        vscode.window.showWarningMessage('PHP IDE: ' + error.message));
 }
 
 export async function deactivate(): Promise<void> {
@@ -86,7 +86,7 @@ function validateFqcn(value: string): string | undefined {
     }
 }
 
-async function createClass(resource?: vscode.Uri): Promise<void> {
+async function createClass(resource: vscode.Uri | undefined, invalidate: (uri: vscode.Uri) => void): Promise<void> {
     let targetFolder: string | undefined;
     if (resource) {
         try {
@@ -108,7 +108,8 @@ async function createClass(resource?: vscode.Uri): Promise<void> {
         return;
     }
 
-    let fqcn: string;
+    let info: ReturnType<typeof splitFqcn>;
+    let relativePath: string;
 
     if (targetFolder) {
         // Команда вызвана из контекстного меню проводника на папке: неймспейс выводим из пути.
@@ -123,16 +124,17 @@ async function createClass(resource?: vscode.Uri): Promise<void> {
             title: 'Новый PHP класс',
             prompt: ns ? `Полное имя: ${ns}\\<Имя>` : 'Имя класса',
             placeHolder: 'Например: Product или Models\\Product',
-            validateInput: (value) => {
-                const relative = value.trim().replace(/^\\+/, '');
-                return validateFqcn(ns ? `${ns}\\${relative}` : relative);
-            },
+            validateInput: validateFqcn,
         });
         if (name === undefined) {
             return;
         }
-        const relative = name.trim().replace(/^\\+/, '');
-        fqcn = ns ? `${ns}\\${relative}` : relative;
+        try {
+            ({ info, relativePath } = classInFolder(name, ns, targetFolder, project.root));
+        } catch (error) {
+            void vscode.window.showErrorMessage((error as Error).message);
+            return;
+        }
     } else {
         // Команда вызвана из палитры команд: вводим FQCN целиком.
         let defaultValue = '';
@@ -153,37 +155,30 @@ async function createClass(resource?: vscode.Uri): Promise<void> {
         if (name === undefined) {
             return;
         }
-        fqcn = name.trim();
+        info = splitFqcn(name);
+        const resolved = resolveClassPath(info.fqcn, project.entries);
+        if (!resolved) {
+            void vscode.window.showErrorMessage('Неймспейс не покрыт PSR-4 в composer.json: ' + info.namespace);
+            return;
+        }
+        relativePath = resolved.relativePath;
     }
 
-    let info;
-    try {
-        info = splitFqcn(fqcn);
-    } catch (error) {
-        void vscode.window.showErrorMessage((error as Error).message);
-        return;
-    }
+    const absolutePath = path.resolve(project.root, relativePath);
+    const uri = vscode.Uri.file(absolutePath);
 
-    const resolved = resolveClassPath(info.fqcn, project.entries);
-    if (!resolved) {
-        void vscode.window.showErrorMessage(
-            `Неймспейс "${info.namespace || '(глобальный)'}" не покрыт PSR-4 в composer.json. Добавьте запись в autoload.psr-4.`,
-        );
-        return;
-    }
-
-    const absolutePath = path.resolve(project.root, ...resolved.relativePath.split('/'));
-
-    if (fs.existsSync(absolutePath)) {
+    const offerOpen = async (): Promise<void> => {
         const open = 'Открыть';
         const choice = await vscode.window.showWarningMessage(
-            `Файл уже существует: ${resolved.relativePath}`,
+            'Файл уже существует: ' + relativePath,
             open,
         );
         if (choice === open) {
-            await vscode.window.showTextDocument(vscode.Uri.file(absolutePath));
+            await vscode.window.showTextDocument(uri);
         }
-        return;
+    };
+    if (fs.existsSync(absolutePath)) {
+        return offerOpen();
     }
 
     const modifierPick = await vscode.window.showQuickPick(
@@ -202,7 +197,7 @@ async function createClass(resource?: vscode.Uri): Promise<void> {
     const extendsName = await vscode.window.showInputBox({
         title: 'Родительский класс',
         prompt: 'Класс, который наследуем (extends). Оставьте пустым, чтобы пропустить.',
-        placeHolder: 'App\\Models\\Model',
+        placeHolder: '\\App\\Models\\Model',
     });
     if (extendsName === undefined) {
         return;
@@ -211,7 +206,7 @@ async function createClass(resource?: vscode.Uri): Promise<void> {
     const implementsInput = await vscode.window.showInputBox({
         title: 'Интерфейсы',
         prompt: 'Интерфейсы через запятую (implements). Можно оставить пустым.',
-        placeHolder: 'JsonSerializable, Countable',
+        placeHolder: '\\JsonSerializable, \\Countable',
     });
     if (implementsInput === undefined) {
         return;
@@ -229,10 +224,19 @@ async function createClass(resource?: vscode.Uri): Promise<void> {
         implements: implementsList,
     });
 
-    fs.mkdirSync(path.dirname(absolutePath), { recursive: true });
-    fs.writeFileSync(absolutePath, code, 'utf8');
+    try {
+        fs.mkdirSync(path.dirname(absolutePath), { recursive: true });
+        fs.writeFileSync(absolutePath, code, { encoding: 'utf8', flag: 'wx' });
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+            return offerOpen();
+        }
+        void vscode.window.showErrorMessage('Не удалось создать класс: ' + (error as Error).message);
+        return;
+    }
+    invalidate(uri);
 
-    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(absolutePath));
+    const document = await vscode.workspace.openTextDocument(uri);
     const editor = await vscode.window.showTextDocument(document);
     const lines = code.split('\n');
     const braceLine = lines.findIndex((line) => line.trim() === '{');
@@ -241,5 +245,5 @@ async function createClass(resource?: vscode.Uri): Promise<void> {
     editor.selection = new vscode.Selection(position, position);
     editor.revealRange(new vscode.Range(position, position));
 
-    void vscode.window.showInformationMessage(`Создан класс ${info.fqcn} → ${resolved.relativePath}`);
+    void vscode.window.showInformationMessage('Создан класс ' + info.fqcn + ' → ' + relativePath);
 }

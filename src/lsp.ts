@@ -2,6 +2,9 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
+import type { BuiltinPhpCompletionProvider } from './completion';
+import { BUILDER } from './eloquentCompletion';
+import { repairBuilderIndex } from './phpactorIndex';
 import { spawn } from 'node:child_process';
 import {
     LanguageClient,
@@ -87,12 +90,11 @@ function extraBinDirs(): string[] {
  * Ищет бинарь: абсолютный путь -> PATH -> глобальный bin-dir Composer и ~/.local/bin.
  * Возвращает найденный путь или undefined.
  */
-function findBinary(command: string): string | undefined {
+function findBinary(command: string, root: string): string | undefined {
     if (path.isAbsolute(command)) {
         return fs.existsSync(command) ? command : undefined;
     }
     if (command.includes('/') || command.includes(path.sep)) {
-        const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd();
         const resolved = path.resolve(root, command);
         return fs.existsSync(resolved) ? resolved : undefined;
     }
@@ -134,7 +136,13 @@ function createServerOptions(command: string, args: string[], cwd: string, label
                 log(`${label}: ${text}`);
             }
         });
-        return Promise.resolve(child);
+        return new Promise((resolve, reject) => {
+            child.on('error', (error) => {
+                log(label + ': ' + error.message);
+                reject(error);
+            });
+            child.once('spawn', () => resolve(child));
+        });
     };
 }
 
@@ -165,93 +173,107 @@ async function safeStart(client: LanguageClient, name: string): Promise<boolean>
     }
 }
 
-/**
- * Запускает доступные LSP-серверы.
- * Возвращает true, если удалось запустить хотя бы один экземпляр phpactor.
- */
-export async function startLanguageServers(_context: vscode.ExtensionContext): Promise<boolean> {
-    const folders = vscode.workspace.workspaceFolders ?? [];
-    if (folders.length === 0) {
-        return false;
-    }
-
-    const config = vscode.workspace.getConfiguration('phpIde');
-    const phpSelector = [{ scheme: 'file', pattern: '**/*.php' }];
-    let phpactorStarted = false;
-
-    // 1. Общий PHP language server (автодополнение классов/методов/функций).
-    if (config.get<boolean>('phpactor.enabled', true)) {
-        const configured = config.get<string>('phpactor.path', 'phpactor');
-        const command = findBinary(configured);
-        if (command) {
-            for (const folder of folders) {
-                const serverOptions = createServerOptions(
-                    command,
-                    ['language-server'],
-                    folder.uri.fsPath,
-                    `phpactor (${folder.name})`,
-                );
-                const clientOptions: LanguageClientOptions = {
-                    documentSelector: phpSelector,
-                    workspaceFolder: folder,
-                };
-                const client = new LanguageClient(
-                    'phpIde.phpactor',
-                    `PHP IDE phpactor (${folder.name})`,
-                    serverOptions,
-                    clientOptions,
-                );
-                if (await safeStart(client, `phpactor (${folder.name})`)) {
-                    clients.push(client);
-                    phpactorStarted = true;
-                }
+function phpactorMiddleware(
+    folder: vscode.WorkspaceFolder, command: string, provider: BuiltinPhpCompletionProvider,
+    restart: () => Promise<void>,
+): LanguageClientOptions['middleware'] {
+    let checking = false;
+    let lastCheck = 0;
+    return {
+        async provideCompletionItem(document, position, context, token, next) {
+            // start() может завершиться до регистрации провайдера в окне редактора.
+            // Передаём ему подсказки только с первого фактического запроса.
+            provider.phpactor.add(folder.uri.toString());
+            const [native, extra] = await Promise.all([
+                next(document, position, context, token),
+                provider.provideCompletionItems(document, position, token, context, true),
+            ]);
+            if (!extra?.length || token.isCancellationRequested) return native;
+            if (!native) return extra;
+            const items = Array.isArray(native) ? native : native.items;
+            const labels = new Set(items.map(item =>
+                (typeof item.label === 'string' ? item.label : item.label.label).split('(')[0].toLowerCase()));
+            for (const item of extra) {
+                if (typeof item.label === 'string' && !labels.has(item.label.toLowerCase())) items.push(item);
             }
-        } else {
-            log(`phpactor не найден (${configured}). Установите: composer global require phpactor/phpactor`);
-        }
-    }
+            return native;
+        },
+        handleDiagnostics(uri, diagnostics, next) {
+            // Реальная ошибка остаётся видимой. Сервер сам обновит диагностику после переиндексации.
+            next(uri, diagnostics);
+            if (checking || Date.now() - lastCheck < 60000) return;
+            if (!diagnostics.some(d => d.source === 'phpactor' &&
+                d.message.includes('does not exist on class "' + BUILDER + '<'))) return;
+            checking = true;
+            lastCheck = Date.now();
+            void repairBuilderIndex(folder.uri.fsPath, command).then(async repaired => {
+                if (!repaired) return;
+                log('Phpactor: восстановлен индекс Eloquent Builder (' + folder.name + ')');
+                await restart();
+            }).catch((error: Error) => log('Phpactor: ошибка проверки индекса: ' + error.name))
+                .finally(() => { checking = false; });
+        },
+    };
+}
 
-    // 2. Laravel LSP — framework-aware автодополнение (только для Laravel-проектов).
-    if (config.get<boolean>('laravelLsp.enabled', true)) {
-        const configured = config.get<string>('laravelLsp.path', 'laravel-lsp');
-        const command = findBinary(configured);
-        const laravelFolders = folders.filter((folder) =>
-            fs.existsSync(path.join(folder.uri.fsPath, 'artisan')),
-        );
-        if (laravelFolders.length > 0) {
+export async function startLanguageServers(
+    context: vscode.ExtensionContext, provider: BuiltinPhpCompletionProvider,
+): Promise<void> {
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+        if (folder.uri.scheme !== 'file') continue;
+        const config = vscode.workspace.getConfiguration('phpIde', folder.uri);
+        const root = folder.uri.fsPath;
+        const pattern = root.split(path.sep).join('/').replace(/\/$/, '').replace(/[[\]{}*?]/g, '[$&]') + '/**/*.php';
+        const documentSelector = [{ scheme: 'file', pattern }];
+        const key = folder.uri.toString();
+        if (config.get<boolean>('phpactor.enabled', true)) {
+            const command = findBinary(config.get<string>('phpactor.path', 'phpactor'), root);
             if (command) {
-                for (const folder of laravelFolders) {
-                    const serverOptions = createServerOptions(
-                        command,
-                        [],
-                        folder.uri.fsPath,
-                        `laravel-lsp (${folder.name})`,
-                    );
-                    const clientOptions: LanguageClientOptions = {
-                        documentSelector: phpSelector,
-                        workspaceFolder: folder,
-                        initializationOptions: {
-                            phpEnvironment: resolveLaravelPhpEnvironment(config),
-                            memoryLimit: config.get<string>('laravelLsp.memoryLimit', '512M'),
-                        },
-                    };
-                    const client = new LanguageClient(
-                        'phpIde.laravelLsp',
-                        `PHP IDE Laravel LSP (${folder.name})`,
-                        serverOptions,
-                        clientOptions,
-                    );
-                    if (await safeStart(client, `laravel-lsp (${folder.name})`)) {
-                        clients.push(client);
-                    }
+                const name = 'phpactor (' + folder.name + ')';
+                try {
+                    if (await repairBuilderIndex(root, command)) log(name + ': восстановлен индекс Eloquent Builder');
+                } catch (error) {
+                    log(name + ': индекс Builder пока недоступен (' + (error as Error).name + ')');
                 }
+                const client: LanguageClient = new LanguageClient(
+                    'phpIde.phpactor', 'PHP IDE ' + name,
+                    createServerOptions(command, ['language-server'], root, name),
+                    {
+                        documentSelector, workspaceFolder: folder,
+                        middleware: phpactorMiddleware(folder, command, provider, async () => {
+                            if (client.isRunning() && clients.includes(client)) await client.restart();
+                        }),
+                    },
+                );
+                context.subscriptions.push(client.onDidChangeState(() => {
+                    if (!client.isRunning()) provider.phpactor.delete(key);
+                }));
+                if (await safeStart(client, name)) clients.push(client);
             } else {
-                log(`laravel-lsp не найден (${configured}). Установите: composer global require laravel/lsp`);
+                log('phpactor не найден. Установите: composer global require phpactor/phpactor');
             }
         }
-    }
 
-    return phpactorStarted;
+        if (!config.get<boolean>('laravelLsp.enabled', true) || !fs.existsSync(path.join(root, 'artisan'))) continue;
+        const command = findBinary(config.get<string>('laravelLsp.path', 'laravel-lsp'), root);
+        if (!command) {
+            log('laravel-lsp не найден. Установите: composer global require laravel/lsp');
+            continue;
+        }
+        const name = 'laravel-lsp (' + folder.name + ')';
+        const client = new LanguageClient(
+            'phpIde.laravelLsp', 'PHP IDE ' + name,
+            createServerOptions(command, [], root, name),
+            {
+                documentSelector, workspaceFolder: folder,
+                initializationOptions: {
+                    phpEnvironment: resolveLaravelPhpEnvironment(config),
+                    memoryLimit: config.get<string>('laravelLsp.memoryLimit', '512M'),
+                },
+            },
+        );
+        if (await safeStart(client, name)) clients.push(client);
+    }
 }
 
 export async function stopLanguageServers(): Promise<void> {

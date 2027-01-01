@@ -2,6 +2,33 @@
 
 Прототип PHP IDE для **Code OSS / VS Code**: создание классов по PSR-4, автодополнение через LSP и встроенный fallback-autocomplete.
 
+## Установка из GitHub в профиль PHP Laravel developer
+
+Понадобятся Code OSS или VS Code с командой `code` и GitHub CLI (`gh`) с доступом к [приватному репозиторию](https://github.com/Lanser0614/php-ide). На новом компьютере войдите через `gh auth login`, если ещё не авторизованы.
+
+**Первое использование.** Создайте отдельный профиль и дождитесь открытия пустого окна. Если профиль уже существует, пропустите этот шаг.
+
+```sh
+code --new-window --profile "PHP Laravel developer"
+```
+
+**Установка и обновление.** Запустите из любой папки. Команда скачает готовый VSIX последнего стабильного релиза во временный каталог. Сборка через npm не требуется.
+
+```sh
+dest="$(mktemp -d)" &&
+gh release download --repo Lanser0614/php-ide --pattern php-ide.vsix --dir "$dest" &&
+code --profile "PHP Laravel developer" --install-extension "$dest/php-ide.vsix" --force
+```
+
+Проверьте версию и откройте проект, выполнив команды из корня Laravel-приложения. Последняя команда привяжет выбранный профиль к этой папке.
+
+```sh
+code --profile "PHP Laravel developer" --list-extensions --show-versions | grep -F 'local.php-ide@'
+code --profile "PHP Laravel developer" .
+```
+
+Если окно уже открыто, выполните `Developer: Reload Window`. Для ручной установки скачайте `php-ide.vsix` из [последнего релиза](https://github.com/Lanser0614/php-ide/releases/latest) и вызовите `Extensions: Install from VSIX...` в нужном профиле. Phpactor и Laravel LSP устанавливаются отдельно.
+
 ## Что уже умеет
 
 | Требование | Как реализовано |
@@ -16,13 +43,14 @@
 - **Из палитры команд** (`Ctrl+Shift+P` → `PHP: Новый класс`): вводится FQCN, например `App\Models\Product`.
 - Спрашивает модификатор (`class`, `final class`, `abstract class`, `readonly class`), `extends` и `implements` (опционально).
 - Создаёт каталоги, файл с `declare(strict_types=1)`, `namespace`, телом класса, открывает его и ставит курсор внутрь.
-- Выбирается самый специфичный (длинный) PSR-4 префикс; если файл уже есть — предлагает открыть.
+- В палитре выбирается самый длинный PSR-4 префикс и его первый каталог. В проводнике сохраняется выбранный каталог, даже если для одного префикса их несколько.
+- Для абсолютных имён в extends и implements указывайте начальный обратный слэш, например `\App\Models\Model` или `\Countable`. Существующий файл расширение предложит открыть, даже если он появился, пока вы отвечали на вопросы.
 
 ### Автодополнение
 
 1. **phpactor** (если бинарь найден) — полноценный PHP LSP: классы, методы, свойства, функции, сигнатуры, переходы к определению и т.д. Запускается как `phpactor language-server`.
 2. **Laravel LSP** (если проект Laravel, т.е. в корне есть `artisan`) — роуты, Blade, config, env, переводы, Eloquent, валидация и прочая Laravel-специфика. Запускается как `laravel-lsp` со stdio.
-3. **Встроенный fallback** включается автоматически, если phpactor не найден:
+3. **Встроенный fallback** работает в каждой папке, пока Phpactor не зарегистрировал автодополнение:
    - имена классов/интерфейсов/трейтов/enum и функций верхнего уровня из воркспейса;
    - методы и свойства после `$var->` / `$var?->` (тип переменной определяется по `@var`, `new Foo`, типам параметров, `catch`);
    - статические методы, свойства и константы после `ClassName::`, `self::`, `static::`, `parent::`;
@@ -30,6 +58,26 @@
    - Это regex-индекс (`src/phpIndexer.ts`), а не полноценный парсер — для продакшена нужен phpactor/php-parser.
 
 Поиск бинарей: абсолютный путь из настроек → `PATH` → глобальный `vendor/bin` Composer (`~/.config/composer/vendor/bin`, `~/.composer/vendor/bin`, `%APPDATA%/Composer/vendor/bin`) → `~/.local/bin`, `~/bin` (на Windows — `~/scoop/shims`). Последние важны, если VS Code запущен из GUI с урезанным `PATH`.
+
+### Методы Eloquent
+
+Откройте корень Laravel-проекта с установленными зависимостями Composer. Подсказки Eloquent работают с Phpactor и отдельно от него. Для вызова вручную нажмите Ctrl+Space после стрелки, двойного двоеточия или внутри первого строкового аргумента.
+
+```php
+use App\Models\OrderRequest;
+
+$orders = OrderRequest::query()
+    ->where('user_id', $request->user()->id)
+    ->with('items.product')
+    ->orderByDesc('created_at')
+    ->get();
+```
+
+- Методы и сигнатуры берутся из исходников установленного Laravel или отдельных пакетов Illuminate. Поддерживаются локальные scope-методы с префиксом scope и атрибутом #[Scope].
+- После first() доступны свойства и методы модели, после get() — методы коллекции. Для with() распознаются вложенные связи через точку.
+- Для подсказок колонок используются PHPDoc, fillable, casts и простые миграции Schema::create/table. Встроенный провайдер читает PHP как текст, без запуска Artisan и обращения к БД. Сложные миграции, нерегулярные имена таблиц, динамические макросы и пользовательские билдеры могут распознаваться частично.
+- Если Phpactor выбрал другое объявление Illuminate\Database\Eloquent\Builder, расширение проверяет путь через index:query и повторно индексирует только штатный Builder.php. Диагностика передаётся без фильтрации. Результат проверки виден в панели «Вывод → PHP IDE».
+- Для сборки Phpactor, которой требуется iconv, включите модуль в конфигурации PHP CLI. Флаг -d в обёртке может действовать только на основной процесс. При ошибке проверьте доступность iconv также в дочерних процессах диагностики и Code Actions.
 
 ## Подсветка как в PhpStorm
 
@@ -64,63 +112,19 @@ chmod +x ~/.local/bin/phpactor
 composer global require phpactor/phpactor
 ```
 
-> В этом окружении уже установлены: `laravel-lsp` v0.0.32 в `~/.config/composer/vendor/bin` и phpactor 2026.11.22.0 как phar-обёртка `~/.local/bin/phpactor` (запускает `php -d extension=iconv.so ...`, т.к. в системном php.ini расширение iconv не включено).
+## Разработка расширения
 
-## Запуск расширения
-
-```sh
-npm install
-npm test          # компиляция + unit-тесты (15 шт.)
-```
-
-**Вариант A — отладка (F5):** открыть папку проекта в VS Code и нажать F5 (конфигурация «Run Extension (PHP IDE)» уже в `.vscode/launch.json`). В открывшемся окне Extension Development Host открыть `examples/demo-project` и проверить фичи.
-
-**Вариант B — установка VSIX:**
+Запускайте команды из корня репозитория расширения.
 
 ```sh
-npx @vscode/vsce package --allow-missing-repository
-code --install-extension php-ide-0.0.1.vsix
+npm ci
+npm test
+npm run package
 ```
 
-## Установка на другом компьютере через GitHub Releases
+Для отладки откройте папку расширения в VS Code, нажмите F5 и в открывшемся окне Extension Development Host выберите `examples/demo-project`.
 
-В репозитории есть workflow `.github/workflows/release.yml`: при пуше тега `v*` GitHub Actions собирает проект, прогоняет тесты, упаковывает VSIX и прикрепляет к релизу файл с постоянным именем **`php-ide.vsix`**.
-
-### Первичная настройка репозитория
-
-```sh
-cd "/home/lanser/Documents/Default Project"
-git init
-git add .
-git commit -m "PHP IDE extension prototype v0.0.1"
-gh repo create php-ide --private --source=. --remote=origin --push
-git tag v0.0.1
-git push origin v0.0.1
-```
-
-После пуша тега зайди в **Actions → Release VSIX** и дождись релиза `v0.0.1` (VSIX будет в разделе Releases). Для следующей версии: поднять `version` в `package.json`, закоммитить, `git tag v0.0.2 && git push origin v0.0.2`.
-
-### Установка на другом компьютере
-
-```sh
-# скачать VSIX последнего релиза (имя файла постоянное)
-curl -fsSL -o /tmp/php-ide.vsix \
-  https://github.com/Lanser0614/php-ide/releases/latest/download/php-ide.vsix
-
-# установить в профиль Code OSS / VS Code
-code --profile "PHP Laravel Extension" --install-extension /tmp/php-ide.vsix --force
-```
-
-Или через GitHub CLI:
-
-```sh
-gh release download --repo Lanser0614/php-ide --pattern php-ide.vsix --dir /tmp --clobber
-code --profile "PHP Laravel Extension" --install-extension /tmp/php-ide.vsix --force
-```
-
-Вручную: **Releases → последний релиз → `php-ide.vsix` → Extensions → `...` → Install from VSIX...**.
-
-Если репозиторий приватный, ссылку `curl` замени на скачивание через `gh release download` (с авторизованным `gh`) или добавь `Authorization: token ...`. Обновления — повторить скачивание нового релиза и `--force` (автообновления у VSIX-установки нет; для автообновлений нужна публикация в Open VSX / VS Marketplace).
+Для следующего выпуска обновите версию в `package.json` и `package-lock.json`. После отправки соответствующего тега `v*` GitHub Actions запускает тесты и публикует `php-ide.vsix` в GitHub Releases. [Состояние сборок](https://github.com/Lanser0614/php-ide/actions/workflows/release.yml).
 
 ## Настройки
 
@@ -142,6 +146,9 @@ src/
   classGenerator.ts   чистые функции: PSR-4, FQCN, генерация кода класса (без vscode)
   lsp.ts              LSP-клиенты phpactor и laravel-lsp (vscode-languageclient)
   completion.ts       встроенный fallback-autocomplete
+  eloquentCompletion.ts  методы Laravel, модели, связи и типы в цепочках
+  phpactorIndex.ts    проверка пути Eloquent Builder в индексе Phpactor
+  phpText.ts          разбор импортов и маскирование строк, комментариев и HTML
   phpIndexer.ts       regex-индексатор PHP-файлов (без vscode)
   semanticTokens.ts   расчёт семантических токенов PHP (без vscode)
   semanticProvider.ts регистрация DocumentSemanticTokensProvider
@@ -150,6 +157,8 @@ themes/
   phpstorm-darcula.json       тема «PHPStorm Darcula (PHP IDE)»
 test/
   classGenerator.test.ts
+  eloquentCompletion.test.ts
+  extension.test.ts
   phpIndexer.test.ts
   semanticTokens.test.ts
 examples/demo-project/  демо-проект с composer.json (PSR-4 App\ => src/)

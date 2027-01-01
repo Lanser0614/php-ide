@@ -1,0 +1,212 @@
+{
+  "$schema": "vscode://schemas/color-theme",
+  "name": "PHPStorm Islands Dark (PHP IDE)",
+  "type": "dark",
+  "semanticHighlighting": true,
+  "colors": {
+    "editor.background": "#191A1C",
+    "editor.foreground": "#BCBEC4",
+    "editorLineNumber.foreground": "#4B5059",
+    "editorLineNumber.activeForeground": "#BCBEC4",
+    "editorCursor.foreground": "#BCBEC4",
+    "editor.selectionBackground": "#214283",
+    "editor.inactiveSelectionBackground": "#21428388",
+    "editor.lineHighlightBackground": "#1F2024",
+    "editorWhitespace.foreground": "#3B3D42",
+    "editorIndentGuide.background1": "#313338",
+    "editorIndentGuide.activeBackground1": "#5A5D63",
+    "editorBracketMatch.background": "#26282C",
+    "editorBracketMatch.border": "#4B5059",
+    "editorGutter.background": "#191A1C",
+    "editorWidget.background": "#1F2024",
+    "editorWidget.border": "#26282C",
+    "editorSuggestWidget.background": "#1F2024",
+    "editorSuggestWidget.border": "#26282C",
+    "editorSuggestWidget.selectedBackground": "#2B2D30",
+    "editorSuggestWidget.highlightForeground": "#3474F0",
+    "tab.activeBackground": "#191A1C",
+    "tab.inactiveBackground": "#1B1C1F",
+    "tab.border": "#26282C",
+    "sideBar.background": "#191A1C",
+    "sideBar.border": "#26282C",
+    "activityBar.background": "#191A1C",
+    "activityBar.border": "#26282C",
+    "statusBar.background": "#191A1C",
+    "statusBar.border": "#26282C",
+    "panel.border": "#26282C",
+    "titleBar.activeBackground": "#191A1C",
+    "terminal.background": "#191A1C",
+    "terminal.foreground": "#BCBEC4",
+    "terminal.ansiRed": "#F27481",
+    "terminal.ansiGreen": "#6BCC62",
+    "terminal.ansiYellow": "#E0CE70",
+    "terminal.ansiBlue": "#5594FA",
+    "terminal.ansiMagenta": "#C092FA",
+    "terminal.ansiCyan": "#47CCBD",
+    "list.activeSelectionBackground": "#2B2D30",
+    "list.hoverBackground": "#26282C",
+    "focusBorder": "#3474F0",
+    "button.background": "#3474F0",
+    "button.hoverBackground": "#427BF2"
+  },
+  "tokenColors": [
+    {
+      "settings": {
+        "foreground": "#BCBEC4",
+        "background": "#191A1C"
+      }
+    },
+    {
+      "name": "Comment",
+      "scope": ["comment", "punctuation.definition.comment"],
+      "settings": {
+        "foreground": "#7A7E85",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "name": "PhpDoc tag",
+      "scope": [
+        "keyword.other.phpdoc.php",
+        "keyword.other.array.phpdoc.php",
+        "punctuation.definition.type.begin.bracket.round.phpdoc.php",
+        "punctuation.definition.type.end.bracket.round.phpdoc.php"
+      ],
+      "settings": {
+        "foreground": "#CF8E6D"
+      }
+    },
+    {
+      "name": "PhpDoc link",
+      "scope": ["markup.underline.link.php"],
+      "settings": {
+        "foreground": "#6AAB73"
+      }
+    },
+    {
+      "name": "String",
+      "scope": ["string", "punctuation.definition.string"],
+      "settings": {
+        "foreground": "#6AAB73"
+      }
+    },
+    {
+      "name": "Number",
+      "scope": ["constant.numeric"],
+      "settings": {
+        "foreground": "#2AACB8"
+      }
+    },
+    {
+      "name": "Keyword",
+      "scope": ["keyword", "storage.modifier", "storage.type", "keyword.operator.class"],
+      "settings": {
+        "foreground": "#CF8E6D"
+      }
+    },
+    {
+      "name": "Operator",
+      "scope": ["keyword.operator"],
+      "settings": {
+        "foreground": "#BCBEC4"
+      }
+    },
+    {
+      "name": "Class / Interface / Trait / Enum",
+      "scope": [
+        "entity.name.type.class.php",
+        "entity.name.type.interface.php",
+        "entity.name.type.trait.php",
+        "entity.name.type.enum.php",
+        "entity.other.inherited-class.php",
+        "support.class.php",
+        "support.class.builtin.php",
+        "support.class.exception.php"
+      ],
+      "settings": {
+        "foreground": "#86985D"
+      }
+    },
+    {
+      "name": "Function / Method",
+      "scope": ["entity.name.function.php", "support.function"],
+      "settings": {
+        "foreground": "#56A8F5"
+      }
+    },
+    {
+      "name": "Variable",
+      "scope": [
+        "variable.other.php",
+        "variable.language.this.php",
+        "variable.language.namespace.php",
+        "variable.other.property.php",
+        "variable.other.global.php"
+      ],
+      "settings": {
+        "foreground": "#BCBEC4"
+      }
+    },
+    {
+      "name": "Parameter",
+      "scope": ["entity.name.variable.parameter.php"],
+      "settings": {
+        "foreground": "#BCBEC4"
+      }
+    },
+    {
+      "name": "Constant",
+      "scope": [
+        "constant.other.php",
+        "constant.other.class.php",
+        "constant.enum.php",
+        "constant.language.php",
+        "support.constant"
+      ],
+      "settings": {
+        "foreground": "#C77DBB"
+      }
+    },
+    {
+      "name": "Namespace / Alias",
+      "scope": ["entity.name.type.namespace.php", "support.other.namespace.php", "entity.other.alias.php"],
+      "settings": {
+        "foreground": "#BCBEC4"
+      }
+    },
+    {
+      "name": "Attribute",
+      "scope": ["support.attribute.php", "support.attribute.builtin.php"],
+      "settings": {
+        "foreground": "#B3AE60"
+      }
+    },
+    {
+      "name": "Punctuation",
+      "scope": ["punctuation"],
+      "settings": {
+        "foreground": "#CF8E6D"
+      }
+    },
+    {
+      "name": "Invalid",
+      "scope": ["invalid"],
+      "settings": {
+        "foreground": "#F27481"
+      }
+    }
+  ],
+  "semanticTokenColors": {
+    "namespace": "#BCBEC4",
+    "class": "#86985D",
+    "interface": "#86985D",
+    "enum": "#86985D",
+    "type": "#86985D",
+    "function": "#56A8F5",
+    "method": "#56A8F5",
+    "property": "#C77DBB",
+    "variable": "#BCBEC4",
+    "parameter": "#BCBEC4",
+    "constant": "#C77DBB"
+  }
+}

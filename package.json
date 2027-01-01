@@ -1,0 +1,105 @@
+{
+  "name": "php-ide",
+  "displayName": "PHP IDE (прототип)",
+  "description": "Прототип PHP IDE для Code OSS / VS Code: создание классов по PSR-4, автодополнение через phpactor и Laravel LSP.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:php",
+    "onCommand:phpIde.createClass"
+  ],
+  "main": "./out/src/extension.js",
+  "contributes": {
+    "themes": [
+      {
+        "label": "PHPStorm Islands Dark (PHP IDE)",
+        "uiTheme": "vs-dark",
+        "path": "./themes/phpstorm-islands-dark.json"
+      },
+      {
+        "label": "PHPStorm Darcula (PHP IDE)",
+        "uiTheme": "vs-dark",
+        "path": "./themes/phpstorm-darcula.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "phpIde.createClass",
+        "title": "PHP: Новый класс"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "phpIde.createClass",
+          "when": "explorerResourceIsFolder && resourceScheme == file",
+          "group": "navigation@100"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "PHP IDE",
+      "properties": {
+        "phpIde.phpactor.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Запускать phpactor LSP для общего автодополнения PHP."
+        },
+        "phpIde.phpactor.path": {
+          "type": "string",
+          "default": "phpactor",
+          "description": "Путь к бинарю phpactor (имя из PATH или абсолютный путь)."
+        },
+        "phpIde.laravelLsp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Запускать Laravel LSP в Laravel-проектах (где есть artisan)."
+        },
+        "phpIde.laravelLsp.path": {
+          "type": "string",
+          "default": "laravel-lsp",
+          "description": "Путь к бинарю laravel-lsp (имя из PATH или абсолютный путь)."
+        },
+        "phpIde.laravelLsp.phpEnvironment": {
+          "type": "string",
+          "default": "auto",
+          "enum": ["auto", "herd", "valet", "sail", "lando", "ddev", "local"],
+          "description": "Окружение PHP для Laravel LSP (см. документацию laravel/lsp). При значении auto берётся Laravel.phpEnvironment из официального расширения, если он задан."
+        },
+        "phpIde.laravelLsp.memoryLimit": {
+          "type": "string",
+          "default": "512M",
+          "description": "memory_limit процесса Laravel LSP."
+        },
+        "phpIde.semanticHighlighting.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Семантическая подсветка PHP (классы, методы, свойства, переменные, параметры, константы, namespace)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "test": "npm run compile && node --test out/test/*.test.js",
+    "package": "npx --yes @vscode/vsce package --allow-missing-repository",
+    "vscode:prepublish": "npm run compile"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.90.0",
+    "typescript": "^5.6.0"
+  }
+}

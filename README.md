@@ -27,7 +27,15 @@ code --profile "PHP Laravel developer" --list-extensions --show-versions | grep 
 code --profile "PHP Laravel developer" .
 ```
 
-Если окно уже открыто, выполните `Developer: Reload Window`. Для ручной установки скачайте `php-ide.vsix` из [последнего релиза](https://github.com/Lanser0614/php-ide/releases/latest) и вызовите `Extensions: Install from VSIX...` в нужном профиле. Phpactor и Laravel LSP устанавливаются отдельно.
+Если окно уже открыто, выполните `Developer: Reload Window`. Для ручной установки скачайте `php-ide.vsix` из [последнего релиза](https://github.com/Lanser0614/php-ide/releases/latest) и вызовите `Extensions: Install from VSIX...` в нужном профиле.
+
+Есть и готовый скрипт `install.sh` в репозитории — он ставит профиль, расширение, Atom Material Icons, IntelliJ keymap и тему. С флагом `INSTALL_LSP=1` он дополнительно установит LSP-серверы (phpactor phar + `composer global require laravel/lsp`):
+
+```sh
+INSTALL_LSP=1 ./install.sh
+```
+
+Без этого флага Phpactor и Laravel LSP устанавливаются отдельно (раздел ниже).
 
 ## Что уже умеет
 

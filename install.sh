@@ -26,6 +26,7 @@ THEMES = {
 ICONS = "atommaterial.a-file-icon-vscode"
 KEYS = "k--kato.intellij-idea-keybindings"
 IDE = "local.php-ide"
+PHPACTOR_RELEASE = "https://github.com/phpactor/phpactor/releases/latest/download/phpactor.phar"
 
 
 def run(*args, capture=False):
@@ -145,6 +146,55 @@ def verify(path, identifier, version, digest):
             raise SystemExit("Неожиданное расширение или версия в " + path.name)
 
 
+def _extension_loaded(name):
+    php = shutil.which("php")
+    if not php:
+        return False
+    proc = subprocess.run([php, "-m"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    return any(line.strip().lower() == name for line in proc.stdout.splitlines())
+
+
+def install_lsp():
+    """Ставит phpactor (phar) и laravel/lsp (composer global) — LSP-серверы автодополнения."""
+    php = shutil.which("php")
+    if not php:
+        print("PHP не найден — пропускаю phpactor/laravel-lsp (останется встроенное автодополнение).", flush=True)
+        return
+
+    home = Path.home()
+    phpactor_dir = home / ".local" / "opt" / "phpactor"
+    phpactor_bin = home / ".local" / "bin" / "phpactor"
+    if not phpactor_bin.exists():
+        phpactor_dir.mkdir(parents=True, exist_ok=True)
+        phpactor_bin.parent.mkdir(parents=True, exist_ok=True)
+        run("curl", "--compressed", "--proto", "=https", "--proto-redir", "=https",
+            "--connect-timeout", "15", "--max-time", "300", "--retry", "2", "-fsSL",
+            PHPACTOR_RELEASE, "-o", str(phpactor_dir / "phpactor.phar"))
+        if _extension_loaded("iconv"):
+            wrapper = '#!/bin/sh\nexec php "$HOME/.local/opt/phpactor/phpactor.phar" "$@"\n'
+        else:
+            conf = home / ".config" / "php-ide" / "conf.d"
+            conf.mkdir(parents=True, exist_ok=True)
+            (conf / "iconv.ini").write_text("extension=iconv.so\n")
+            wrapper = ('#!/bin/sh\n'
+                       'PHP_INI_SCAN_DIR="${PHP_INI_SCAN_DIR:-/etc/php/conf.d}:$HOME/.config/php-ide/conf.d"\n'
+                       'export PHP_INI_SCAN_DIR\n'
+                       'exec php "$HOME/.local/opt/phpactor/phpactor.phar" "$@"\n')
+        phpactor_bin.write_text(wrapper)
+        phpactor_bin.chmod(0o755)
+    print("phpactor " + run(str(phpactor_bin), "--version", capture=True).splitlines()[0], flush=True)
+
+    composer = shutil.which("composer")
+    if not composer:
+        print("Composer не найден — пропускаю laravel-lsp.", flush=True)
+        return
+    try:
+        run("composer", "global", "require", "laravel/lsp", "--no-interaction")
+        print("laravel-lsp установлен через composer global.", flush=True)
+    except subprocess.CalledProcessError as error:
+        print("Не удалось установить laravel-lsp: " + str(error), flush=True)
+
+
 def main():
     for program in (CODE, "gh", "curl"):
         if not shutil.which(program):
@@ -224,6 +274,8 @@ def main():
         if name not in actual or (wanted and actual[name] != wanted):
             raise SystemExit("Не установлено: " + name)
         print(name + "@" + actual[name])
+    if os.environ.get("INSTALL_LSP") == "1":
+        install_lsp()
     configure(settings)
     print("Профиль готов. В открытом окне выполните Developer: Reload Window.")
     print('Открыть проект: ' + CODE + ' --profile "' + PROFILE + '" .')

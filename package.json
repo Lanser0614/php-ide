@@ -51,12 +51,47 @@
         "title": "PHP: Перейти к роуту"
       },
       {
+        "command": "phpIde.searchRoutes",
+        "title": "PHP: Найти роут Laravel"
+      },
+      {
+        "command": "phpIde.refreshRoutes",
+        "title": "PHP: Обновить роуты Laravel",
+        "icon": "$(refresh)"
+      },
+      {
         "command": "php-ide-update",
         "title": "php-ide-update",
         "category": "PHP IDE"
       }
     ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "phpIdeRoutes",
+          "title": "Laravel Routes",
+          "icon": "icons/routes.svg"
+        }
+      ]
+    },
+    "views": {
+      "phpIdeRoutes": [
+        {
+          "id": "phpIde.routes",
+          "name": "Роуты",
+          "type": "webview",
+          "when": "phpIde.isLaravel"
+        }
+      ]
+    },
     "menus": {
+      "view/title": [
+        {
+          "command": "phpIde.refreshRoutes",
+          "when": "view == phpIde.routes",
+          "group": "navigation"
+        }
+      ],
       "editor/context": [
         {
           "command": "phpIde.goToRoute",

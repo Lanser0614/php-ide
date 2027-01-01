@@ -13,8 +13,8 @@ async function readFile(uri: vscode.Uri): Promise<string> {
 async function locateControllerFile(
     fqcn: string,
     shortName: string,
+    root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
 ): Promise<{ path: string; content: string } | undefined> {
-    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!root) {
         return undefined;
     }
@@ -67,6 +67,18 @@ async function locateControllerFile(
         }
     }
     return undefined;
+}
+
+/** Открывает метод контроллера. false — файл контроллера не найден. */
+export async function openController(root: string, fqcn: string, method: string): Promise<boolean> {
+    const shortName = fqcn.split('\\').pop()!;
+    const file = await locateControllerFile(fqcn, shortName, root);
+    if (!file) return false;
+    const found = [findMethodOffset(file.content, method), findClassOffset(file.content, shortName)].find(offset => offset >= 0);
+    const { line, character } = offsetToPosition(file.content, found ?? 0);
+    const position = new vscode.Position(line, character);
+    await vscode.window.showTextDocument(vscode.Uri.file(file.path), { selection: new vscode.Range(position, position) });
+    return true;
 }
 
 export function registerRouteDefinition(): vscode.Disposable {

@@ -36,7 +36,7 @@ test('Расширение на изолированных папках с им�
         CompletionItemKind: { Field: 4 }, CompletionItem: class { constructor(public label: string, public kind: number) {} },
         RelativePattern: class { constructor(public base: typeof folders[number]) {} },
         Disposable: { from: () => ({ dispose: noop }) },
-        commands: { registerCommand: (id: string, handler: typeof create) => { if (id === 'phpIde.createClass') create = handler; } },
+        commands: { registerCommand: (id: string, handler: typeof create) => { if (id === 'phpIde.createClass') create = handler; }, executeCommand: noop },
         languages: {
             registerCompletionItemProvider: (_: unknown, value: CompletionItemProvider) => { provider = value; },
             registerDefinitionProvider: () => ({ dispose: noop }),
@@ -51,7 +51,7 @@ test('Расширение на изолированных папках с им�
                 key === 'phpactor.enabled' && enabled }),
             getWorkspaceFolder: (uri: Uri) => folders.find(f => uri.fsPath.startsWith(f.uri.fsPath)),
             createFileSystemWatcher: () => ({ onDidCreate: noop, onDidChange: noop, onDidDelete: noop }),
-            onDidChangeConfiguration: noop, onDidSaveTextDocument: noop, onDidCreateFiles: noop, onDidDeleteFiles: noop, onDidRenameFiles: noop,
+            onDidChangeConfiguration: noop, onDidChangeWorkspaceFolders: noop, onDidSaveTextDocument: noop, onDidCreateFiles: noop, onDidDeleteFiles: noop, onDidRenameFiles: noop,
             openTextDocument: async (uri: Uri) => uri,
             findFiles: async (pattern: { base: typeof folders[number] }) => {
                 const folder = path.join(pattern.base.uri.fsPath, 'extra');
@@ -69,7 +69,7 @@ test('Расширение на изолированных папках с им�
             showTextDocument: async () => ({ revealRange: noop }),
             showInformationMessage: noop, showWarningMessage: (message: string) => { warnings.push(message); },
             createOutputChannel: () => ({ appendLine: noop }),
-            registerFileDecorationProvider: () => ({ dispose: noop }),
+            registerFileDecorationProvider: () => ({ dispose: noop }), registerWebviewViewProvider: () => ({ dispose: noop }),
         },
     };
     class FakeClient {

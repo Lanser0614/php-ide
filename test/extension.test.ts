@@ -50,7 +50,7 @@ test('Расширение на изолированных папках с им�
                 key === 'phpactor.enabled' && enabled }),
             getWorkspaceFolder: (uri: Uri) => folders.find(f => uri.fsPath.startsWith(f.uri.fsPath)),
             createFileSystemWatcher: () => ({ onDidCreate: noop, onDidChange: noop, onDidDelete: noop }),
-            onDidSaveTextDocument: noop, onDidCreateFiles: noop, onDidDeleteFiles: noop, onDidRenameFiles: noop,
+            onDidChangeConfiguration: noop, onDidSaveTextDocument: noop, onDidCreateFiles: noop, onDidDeleteFiles: noop, onDidRenameFiles: noop,
             openTextDocument: async (uri: Uri) => uri,
             findFiles: async (pattern: { base: typeof folders[number] }) => {
                 const folder = path.join(pattern.base.uri.fsPath, 'extra');

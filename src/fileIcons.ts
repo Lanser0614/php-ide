@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'node:fs';
 import { PhpClassDecl, PhpClassKind, detectPhpClass } from './classIcon';
+import { isIconThemeActive, registerIconThemeSync } from './iconThemeSync';
 
 const KIND_BADGE: Record<PhpClassKind, string> = {
     class: 'C',
@@ -29,7 +30,8 @@ class ClassFileDecorationProvider implements vscode.FileDecorationProvider {
     }
 
     async provideFileDecoration(uri: vscode.Uri): Promise<vscode.FileDecoration | undefined> {
-        if (uri.scheme !== 'file' || !uri.fsPath.endsWith('.php')) {
+        // С темой «PHP IDE Icons» вид класса уже показывает сама иконка.
+        if (isIconThemeActive() || uri.scheme !== 'file' || !uri.fsPath.endsWith('.php')) {
             return undefined;
         }
         let stat: fs.Stats;
@@ -70,9 +72,10 @@ class ClassFileDecorationProvider implements vscode.FileDecorationProvider {
  * Помечает PHP-файлы с классами/интерфейсами/трейтами/enum в проводнике
  * значком-бейджем (C / I / T / E) — аналог иконки класса в PhpStorm.
  */
-export function registerClassFileDecorations(): vscode.Disposable {
+export function registerClassFileDecorations(context: vscode.ExtensionContext): vscode.Disposable {
     const provider = new ClassFileDecorationProvider();
     return vscode.Disposable.from(
+        registerIconThemeSync(context, () => provider.refresh()),
         vscode.window.registerFileDecorationProvider(provider),
         vscode.workspace.onDidSaveTextDocument((document) => {
             if (document.languageId === 'php') {

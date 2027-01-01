@@ -21,7 +21,7 @@ REPO = "Lanser0614/php-ide"
 CODE = os.environ.get("CODE_BIN", "code")
 THEMES = {
     "workbench.colorTheme": "PHPStorm Islands Dark (PHP IDE)",
-    "workbench.iconTheme": "a-file-icon-vscode",
+    "workbench.iconTheme": "php-ide-icons",
 }
 ICONS = "atommaterial.a-file-icon-vscode"
 KEYS = "k--kato.intellij-idea-keybindings"

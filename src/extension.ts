@@ -39,7 +39,7 @@ export function activate(context: vscode.ExtensionContext): void {
         context.subscriptions.push(registerSemanticHighlighting());
     }
     context.subscriptions.push(registerRouteDefinition());
-    context.subscriptions.push(registerClassFileDecorations());
+    context.subscriptions.push(registerClassFileDecorations(context));
     // LSP-серверы стартуют в фоне, чтобы не задерживать активацию расширения.
     void startLanguageServers(context, completion).catch((error: Error) =>
         vscode.window.showWarningMessage('PHP IDE: ' + error.message));

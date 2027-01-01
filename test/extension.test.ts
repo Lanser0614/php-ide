@@ -41,6 +41,7 @@ test('Расширение на изолированных папках с им�
             registerCompletionItemProvider: (_: unknown, value: CompletionItemProvider) => { provider = value; },
             registerDefinitionProvider: () => ({ dispose: noop }),
             registerCodeLensProvider: () => ({ dispose: noop }),
+            registerDocumentFormattingEditProvider: () => ({ dispose: noop }),
             registerDocumentSemanticTokensProvider: () => ({ dispose: noop }),
         },
         EventEmitter: class { event = noop; fire = noop; },
@@ -92,7 +93,7 @@ test('Расширение на изолированных папках с им�
             Module._load = load;
         }
     })();
-    const context = { subscriptions: [] } as unknown as import('vscode').ExtensionContext;
+    const context = { subscriptions: [], extensionPath: dir } as unknown as import('vscode').ExtensionContext;
     extension.activate(context);
     const suggest = async (code: string, folder = root) => {
         const text = '<?php\n' + code;

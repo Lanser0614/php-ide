@@ -19,6 +19,7 @@ import { RouteStore } from './routeStore';
 import { registerControllerRoutes } from './controllerRoutes';
 import { registerRoutesView } from './routesView';
 import { registerClassFileDecorations } from './fileIcons';
+import { registerFormatter } from './formatter';
 import { registerUpdateCommand } from './update';
 
 interface ProjectContext {
@@ -42,6 +43,7 @@ export function activate(context: vscode.ExtensionContext): void {
         context.subscriptions.push(registerSemanticHighlighting());
     }
     context.subscriptions.push(registerRouteDefinition());
+    context.subscriptions.push(registerFormatter(context));
     const routes = new RouteStore();
     context.subscriptions.push(routes, registerControllerRoutes(routes), registerRoutesView(context, routes));
     context.subscriptions.push(registerClassFileDecorations(context));

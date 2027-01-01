@@ -30,7 +30,7 @@ export function sourcePaths(root: string, name: string): string[] {
     ];
 }
 
-async function readSource(root: string, name: string): Promise<string | undefined> {
+export async function readSource(root: string, name: string): Promise<string | undefined> {
     for (const file of sourcePaths(root, name)) {
         try {
             return await fs.readFile(file, 'utf8');
@@ -148,7 +148,7 @@ interface Chain {
 
 // Идём от курсора к модели. Скобки внутри вызова (например, $request->user())
 // относятся к его аргументам и не меняют тип результата предыдущего шага.
-function parseChain(input: string): Chain | undefined {
+export function parseChain(input: string): Chain | undefined {
     const calls: string[] = [];
     let end = input.length;
     for (;;) {

@@ -1,0 +1,28 @@
+body { padding: 0; margin: 0; height: 100vh; display: flex; flex-direction: column; color: var(--vscode-foreground); }
+header { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+#search { box-sizing: border-box; width: 100%; padding: 4px 6px; font: inherit; color: var(--vscode-input-foreground);
+    background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border, transparent); border-radius: 2px; }
+#search:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+#search::placeholder { color: var(--vscode-input-placeholderForeground); }
+#methods { display: flex; flex-wrap: wrap; gap: 4px; }
+#methods button { font: inherit; font-size: 11px; padding: 1px 6px; cursor: pointer; border-radius: 3px; color: var(--vscode-foreground);
+    background: transparent; border: 1px solid var(--vscode-widget-border, var(--vscode-descriptionForeground)); }
+#methods button[aria-pressed=true] { color: var(--vscode-button-foreground); background: var(--vscode-button-background); border-color: transparent; }
+label { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+#status { font-size: 12px; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
+#status.error { color: var(--vscode-editorWarning-foreground); }
+a { color: var(--vscode-textLink-foreground); cursor: pointer; }
+#list { flex: 1; overflow-y: auto; }
+.route { padding: 4px 12px; cursor: pointer; position: relative; }
+.route:hover { background: var(--vscode-list-hoverBackground); }
+.route:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; background: var(--vscode-list-hoverBackground); }
+.main { display: flex; gap: 6px; align-items: baseline; }
+.verb { font-size: 11px; font-weight: 600; flex: none; }
+.GET { color: var(--vscode-charts-green); } .POST { color: var(--vscode-charts-yellow); }
+.PUT, .PATCH { color: var(--vscode-charts-blue); } .DELETE { color: var(--vscode-charts-red); } .ANY, .OPTIONS { color: var(--vscode-charts-purple); }
+.uri { overflow-wrap: anywhere; }
+.info { font-size: 12px; color: var(--vscode-descriptionForeground); overflow-wrap: anywhere; }
+.file { display: none; position: absolute; right: 8px; top: 4px; font: inherit; font-size: 11px; cursor: pointer; border: 0; border-radius: 3px;
+    padding: 1px 6px; color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
+.route:hover .file, .route:focus .file, .route:focus-within .file { display: block; }
+.more { padding: 8px 12px; font-size: 12px; color: var(--vscode-descriptionForeground); }

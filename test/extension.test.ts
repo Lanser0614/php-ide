@@ -36,10 +36,11 @@ test('Расширение на изолированных папках с им�
         CompletionItemKind: { Field: 4 }, CompletionItem: class { constructor(public label: string, public kind: number) {} },
         RelativePattern: class { constructor(public base: typeof folders[number]) {} },
         Disposable: { from: () => ({ dispose: noop }) },
-        commands: { registerCommand: (_: string, handler: typeof create) => { create = handler; } },
+        commands: { registerCommand: (id: string, handler: typeof create) => { if (id === 'phpIde.createClass') create = handler; }, executeCommand: noop },
         languages: {
             registerCompletionItemProvider: (_: unknown, value: CompletionItemProvider) => { provider = value; },
             registerDefinitionProvider: () => ({ dispose: noop }),
+            registerCodeLensProvider: () => ({ dispose: noop }),
             registerDocumentSemanticTokensProvider: () => ({ dispose: noop }),
         },
         EventEmitter: class { event = noop; fire = noop; },
@@ -50,7 +51,7 @@ test('Расширение на изолированных папках с им�
                 key === 'phpactor.enabled' && enabled }),
             getWorkspaceFolder: (uri: Uri) => folders.find(f => uri.fsPath.startsWith(f.uri.fsPath)),
             createFileSystemWatcher: () => ({ onDidCreate: noop, onDidChange: noop, onDidDelete: noop }),
-            onDidChangeConfiguration: noop, onDidSaveTextDocument: noop, onDidCreateFiles: noop, onDidDeleteFiles: noop, onDidRenameFiles: noop,
+            onDidChangeConfiguration: noop, onDidChangeWorkspaceFolders: noop, onDidSaveTextDocument: noop, onDidCreateFiles: noop, onDidDeleteFiles: noop, onDidRenameFiles: noop,
             openTextDocument: async (uri: Uri) => uri,
             findFiles: async (pattern: { base: typeof folders[number] }) => {
                 const folder = path.join(pattern.base.uri.fsPath, 'extra');
@@ -68,7 +69,7 @@ test('Расширение на изолированных папках с им�
             showTextDocument: async () => ({ revealRange: noop }),
             showInformationMessage: noop, showWarningMessage: (message: string) => { warnings.push(message); },
             createOutputChannel: () => ({ appendLine: noop }),
-            registerFileDecorationProvider: () => ({ dispose: noop }),
+            registerFileDecorationProvider: () => ({ dispose: noop }), registerWebviewViewProvider: () => ({ dispose: noop }),
         },
     };
     class FakeClient {
@@ -149,6 +150,15 @@ test('Расширение на изолированных папках с им�
         started[0].middleware!.handleDiagnostics!(file(src) as Uri, diagnostics as import('vscode').Diagnostic[],
             (_, values) => { sent = values; });
         assert.equal(sent, diagnostics);
+
+        const adapter = path.join(root, 'vendor/laravel/framework/src/Illuminate/Filesystem/FilesystemAdapter.php');
+        fs.mkdirSync(path.dirname(adapter), { recursive: true });
+        fs.writeFileSync(adapter, '<?php\nclass FilesystemAdapter { public function download() {} }');
+        const contract = ['download', 'downlod'].map(name => ({ source: 'phpactor',
+            message: `Method "${name}" does not exist on interface "Illuminate\\Contracts\\Filesystem\\Filesystem"` }));
+        const received = await new Promise(resolve => started[0].middleware!.handleDiagnostics!(
+            file(src) as Uri, contract as import('vscode').Diagnostic[], (_, values) => resolve(values)));
+        assert.deepEqual(received, [contract[1]]);
     });
     await t.test('Phpactor и дополнение Eloquent сохраняют родные подсказки без дублей', async () => {
         const builderDir = path.join(root, 'vendor/laravel/framework/src/Illuminate/Database/Eloquent');

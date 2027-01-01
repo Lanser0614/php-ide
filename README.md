@@ -2,11 +2,11 @@
 
 Прототип PHP IDE для **Code OSS / VS Code**: создание классов по PSR-4, автодополнение через LSP и встроенный fallback-autocomplete.
 
+[Разработка и сопровождение](#разработка-и-сопровождение) · [Выпуск версии](#выпуск-версии) · [Настройки](#настройки) · [Структура проекта](#структура-проекта)
 
 ## Установка из GitHub в профиль PHP Laravel developer
 
-
-Репозиторий публичный: нужны только Code OSS/VS Code с командой `code` и `curl`. GitHub CLI и авторизация не обязательны.
+Для установки готового VSIX нужны Code OSS / VS Code 1.90 или новее с командой `code` и `curl`. GitHub CLI и авторизация не обязательны.
 
 **Первое использование.** Создайте отдельный профиль и дождитесь открытия пустого окна. Если профиль уже существует, пропустите этот шаг.
 
@@ -14,11 +14,11 @@
 code --new-window --profile "PHP Laravel developer"
 ```
 
-**Установка и обновление.** Команда скачает последний стабильный VSIX и поставит его в профиль. Сборка через npm не требуется.
+**Установка и обновление.** Команды скачивают последний стабильный VSIX и устанавливают его в профиль. Сборка через npm не требуется.
 
 ```sh
 curl -fsSL -o /tmp/php-ide.vsix \
-  https://github.com/Lanser0614/php-ide/releases/latest/download/php-ide.vsix
+  https://github.com/Lanser0614/php-ide/releases/latest/download/php-ide.vsix &&
 code --profile "PHP Laravel developer" --install-extension /tmp/php-ide.vsix --force
 ```
 
@@ -33,34 +33,19 @@ code --profile "PHP Laravel developer" .
 
 > **Важно:** после установки убедитесь, что расширение включено. Откройте **Extensions → Installed**, найдите **«PHP IDE (прототип)»** и, если оно в состоянии Disabled, нажмите **Enable**, затем `Developer: Reload Window`. Без включённого расширения его темы («PHPStorm Islands Dark (PHP IDE)»), команда «PHP: Новый класс» и семантическая подсветка не загрузятся.
 
-**Полная установка скриптом.** Готовый `install.sh` ставит профиль, расширение, Atom Material Icons, IntelliJ keymap и тему; с `INSTALL_LSP=1` — ещё phpactor и laravel/lsp:
+**Полная установка скриптом.** [install.sh](https://github.com/Lanser0614/php-ide/blob/master/install.sh) создаёт профиль при необходимости, устанавливает PHP IDE, Atom Material Icons и IntelliJ Keybindings, выбирает тему Islands Dark и иконки PHP IDE. Нужны Bash, Python 3, `curl`, авторизованный GitHub CLI (`gh auth login`) и редактор версии 1.95 или новее для Atom Material Icons.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Lanser0614/php-ide/master/install.sh | INSTALL_LSP=1 bash
 ```
 
-> `install.sh` внутри использует `gh` для скачивания релиза и keymap, поэтому для него нужен `gh auth login`. Вариант с `curl` + `code --install-extension` выше работает без авторизации.
+С `INSTALL_LSP=1` скрипт также устанавливает Phpactor в `~/.local/bin` и запускает `composer global require laravel/lsp`. Без PHP он пропускает оба сервера, без Composer — только Laravel LSP. Для установки без серверов уберите `INSTALL_LSP=1`. Если команда редактора отличается от `code`, задайте `CODE_BIN`. Для нестандартного каталога данных задайте `CODE_USER_DATA_DIR` (родитель каталога `User`).
 
-### Обновление после `git push`
+### Обновление установленного расширения
 
-Чтобы обновление стало доступно на других компьютерах, его нужно выпустить релизом: поднимите `version` в `package.json`, закоммитьте и отправьте тег `v*` — GitHub Actions соберёт и опубликует новый `php-ide.vsix`.
+В палитре команд (`Ctrl+Shift+P`) выберите **PHP IDE: php-ide-update**. Команда запускает `curl` и `code`, устанавливает последний релиз в профиль из `phpIde.update.profile` и предлагает перезагрузить окно. Если вы используете другой профиль, укажите его имя перед обновлением.
 
-```sh
-git add . && git commit -m "v0.0.3"
-git tag v0.0.3 && git push origin master v0.0.3
-```
-
-На компьютере с уже установленным расширением повторите ту же команду установки — скачается новый релиз, а `--force` обновит расширение:
-
-```sh
-curl -fsSL -o /tmp/php-ide.vsix \
-  https://github.com/Lanser0614/php-ide/releases/latest/download/php-ide.vsix
-code --profile "PHP Laravel developer" --install-extension /tmp/php-ide.vsix --force
-```
-
-Затем `Developer: Reload Window`. Если просто запушить код без нового тега — релиз останется прежним, и установка скачает старую версию.
-
-Обновить можно и прямо из редактора: `Ctrl+Shift+P` → **`php-ide-update`** (в палитре «PHP IDE: php-ide-update»; команда качает последний `php-ide.vsix` с GitHub и ставит его в профиль из настройки `phpIde.update.profile`, по умолчанию `PHP Laravel developer`).
+Для обновления из терминала повторите установку VSIX выше и выполните `Developer: Reload Window`. Если версия не изменилась, сравните вывод `--list-extensions --show-versions` для нужного профиля с [последним релизом](https://github.com/Lanser0614/php-ide/releases/latest). Обычный push в ветку не публикует [новую версию](#выпуск-версии).
 
 ## Что уже умеет
 
@@ -114,13 +99,15 @@ code --profile "PHP Laravel developer" --install-extension /tmp/php-ide.vsix --f
    - наследование по `extends` учитывается (в пределах индекса).
    - Это regex-индекс (`src/phpIndexer.ts`), а не полноценный парсер — для продакшена нужен phpactor/php-parser.
 
-Поиск бинарей: абсолютный путь из настроек → `PATH` → глобальный `vendor/bin` Composer (`~/.config/composer/vendor/bin`, `~/.composer/vendor/bin`, `%APPDATA%/Composer/vendor/bin`) → `~/.local/bin`, `~/bin` (на Windows — `~/scoop/shims`). Последние важны, если VS Code запущен из GUI с урезанным `PATH`.
+Для сервера можно задать абсолютный путь или путь относительно папки рабочей области, например `vendor/bin/phpactor`. Если задано только имя команды, расширение ищет её в `PATH`, затем в глобальном `vendor/bin` Composer и в `~/.local/bin`, `~/bin` (на Windows — `~/scoop/shims`).
 
 ### Форматирование (Laravel Pint)
 
-PHP-файл форматируется при сохранении (`Ctrl+S` / `Cmd+S`) или командой `Format Document`. Остальные файлы проекта не меняются. Устанавливать Pint не нужно: он идёт вместе с расширением, требуется только PHP 8.2+ на компьютере. Если Pint есть в проекте (`vendor/bin/pint`), используется версия проекта.
+PHP-файл форматируется при сохранении (`Ctrl+S` / `Cmd+S`) или командой `Format Document`. Расширение запускает команду из `phpIde.pint.command`, если она задана. Иначе оно использует `vendor/bin/pint` проекта, а при его отсутствии — Pint из VSIX. Для встроенной версии нужен PHP CLI 8.2+.
 
-Правила по умолчанию лежат в `config/pint.json` расширения. Чтобы изменить их, выполните **«PHP: Настроить правила форматирования (pint.json)»**: в корне проекта появится `pint.json` с этими правилами. Если такой файл есть, используется только он, поэтому результат совпадает с `vendor/bin/pint` в терминале и CI.
+Правила по умолчанию лежат в `config/pint.json` расширения. Команда **«PHP: Настроить правила форматирования (pint.json)»** копирует их в корень проекта или открывает существующий `pint.json`. Настройки проекта полностью заменяют встроенные. Для совпадения с CI используйте ту же версию Pint и тот же файл правил.
+
+Pint обрабатывает временную копию открытого файла. Команде нужен доступ к временному каталогу компьютера и файлу правил. Расширение пропускает `*.blade.php`, файлы в `vendor/`, `node_modules/`, корневых `storage/` и `bootstrap/cache/`, а также исключения из `exclude`, `notName` и `notPath`.
 
 Скобки в `new Foo()` настраивает правило `new_with_parentheses`. Старое имя `new_with_braces` в новых версиях Pint не действует.
 
@@ -155,7 +142,7 @@ $orders = OrderRequest::query()
 - Методы и сигнатуры берутся из исходников установленного Laravel или отдельных пакетов Illuminate. Поддерживаются локальные scope-методы с префиксом scope и атрибутом #[Scope].
 - После first() доступны свойства и методы модели, после get() — методы коллекции. Для with() распознаются вложенные связи через точку.
 - Для подсказок колонок используются PHPDoc, fillable, casts и простые миграции Schema::create/table. Встроенный провайдер читает PHP как текст, без запуска Artisan и обращения к БД. Сложные миграции, нерегулярные имена таблиц, динамические макросы и пользовательские билдеры могут распознаваться частично.
-- Если Phpactor выбрал другое объявление Illuminate\Database\Eloquent\Builder, расширение проверяет путь через index:query и повторно индексирует только штатный Builder.php. Диагностика передаётся без фильтрации. Результат проверки виден в панели «Вывод → PHP IDE».
+- Если Phpactor выбрал другое объявление Illuminate\Database\Eloquent\Builder, расширение проверяет путь через index:query и повторно индексирует только штатный Builder.php. Результат проверки виден в панели «Вывод → PHP IDE».
 - Для сборки Phpactor, которой требуется iconv, включите модуль в конфигурации PHP CLI. Флаг -d в обёртке может действовать только на основной процесс. При ошибке проверьте доступность iconv также в дочерних процессах диагностики и Code Actions.
 
 ## Подсветка как в PhpStorm
@@ -191,62 +178,97 @@ chmod +x ~/.local/bin/phpactor
 composer global require phpactor/phpactor
 ```
 
-## Разработка расширения
+## Разработка и сопровождение
 
-Запускайте команды из корня репозитория расширения.
+### Локальные проверки
+
+Запускайте команды из корня репозитория. В GitHub Actions используется Node.js 22. Для тестов установщика нужны Python 3 и Bash.
 
 ```sh
 npm ci
 npm test
-npm run package
+python3 test/installer_test.py
 ```
 
-Для отладки откройте папку расширения в VS Code, нажмите F5 и в открывшемся окне Extension Development Host выберите `examples/demo-project`.
+`npm test` компилирует TypeScript, создаёт `out/php-ide-icon-theme.json` и запускает тесты из `out/test/*.test.js`. Для проверки одного модуля после изменений выполните, например, `npm run compile && node --test out/test/pint.test.js`.
 
-Для следующего выпуска обновите версию в `package.json` и `package-lock.json`. После отправки соответствующего тега `v*` GitHub Actions запускает тесты и публикует `php-ide.vsix` в GitHub Releases. [Состояние сборок](https://github.com/Lanser0614/php-ide/actions/workflows/release.yml).
+Тесты `install.sh` запускаются отдельно. Они используют временный профиль и подменяют `code`, `gh` и `curl`. В процессе выпуска GitHub Actions выполняет только набор `npm test`.
+
+### Отладка в редакторе
+
+1. Откройте корень репозитория в VS Code. Для проверки встроенного Pint сначала выполните `node scripts/fetch-pint.js`. При запуске через F5 редактор выполняет только `npm run compile`.
+2. Нажмите F5 и откройте `examples/demo-project` в окне Extension Development Host. В `src/Services/UserService.php` проверьте подсказки `getName()` после `$user->` и `find()` после `User::`.
+3. Для проверки Laravel Routes используйте локальный тестовый проект с `artisan`. Демо-проект содержит только пример PSR-4.
+
+| Симптом | Что проверить |
+| --- | --- |
+| Роуты видны, а Laravel LSP не запустился | Вкладка ищет `artisan` до трёх уровней вглубь. Для LSP откройте папку с `artisan` как корень рабочей области или добавьте её отдельной папкой. Сообщения запуска — в «Вывод → PHP IDE». |
+| Видны только роуты из файлов | В корне тестового Laravel-проекта проверьте `php artisan route:list --json --no-ansi`. Для Docker задайте в `phpIde.artisan.command` только команду запуска Artisan. Расширение добавляет аргументы само. Затем выполните «PHP: Обновить роуты Laravel». |
+| PHP не форматируется | Вызовите `Format Document With...` и выберите PHP IDE. Проверьте сообщение Pint в строке состояния, доступность `php` и [исключения форматирования](#форматирование-laravel-pint). |
+
+### Сборка VSIX
+
+`npm run package` запускает `@vscode/vsce` и создаёт `php-ide-<версия>.vsix` в корне репозитория. Перед упаковкой `vscode:prepublish` компилирует расширение и вызывает [scripts/fetch-pint.js](https://github.com/Lanser0614/php-ide/blob/master/scripts/fetch-pint.js). При первой сборке нужны доступ к npm и GitHub, а также `curl`.
+
+Скрипт проверяет SHA-256 файла `bin/pint.phar`. Если файла нет или сумма отличается, он скачивает Pint и лицензию. При обновлении встроенного Pint меняйте `VERSION` и `SHA256` вместе и проверяйте совместимость с PHP 8.2.
+
+Проверьте Pint, его лицензию, правила, точку входа и тему иконок в готовом VSIX. Для каждого из пяти файлов `unzip` должен вывести `OK`.
+
+```sh
+version=$(node -p "require('./package.json').version")
+unzip -t "php-ide-$version.vsix" \
+  extension/bin/pint.phar extension/bin/PINT-LICENSE.md \
+  extension/config/pint.json extension/out/src/extension.js \
+  extension/out/php-ide-icon-theme.json
+```
+
+После правок README тоже запускайте `npm run package`. В `package.json` нет поля `repository`, поэтому `vsce` отклоняет относительные ссылки на файлы. Для файлов используйте полные ссылки на GitHub, для разделов README — ссылки вида `#сборка-vsix`.
+
+### Выпуск версии
+
+1. Обновите версию в `package.json` и `package-lock.json`. Для выпуска исправлений подходит `npm version patch --no-git-tag-version`. Команда обновляет оба файла без коммита и тега.
+2. Выполните [локальные проверки](#локальные-проверки) и [сборку VSIX](#сборка-vsix). Проверьте `git diff -- package.json package-lock.json` и включите оба файла в коммит выпуска.
+3. На коммите выпуска создайте и отправьте тег `vX.Y.Z`, где `X.Y.Z` совпадает с версией расширения. [Процесс Release VSIX](https://github.com/Lanser0614/php-ide/blob/master/.github/workflows/release.yml) запускается для тегов `v*`, но `install.sh` принимает только числовой формат `vX.Y.Z` и сверяет версию внутри архива с тегом.
+4. Проверьте [результат сборки](https://github.com/Lanser0614/php-ide/actions/workflows/release.yml) и файл `php-ide.vsix` в [GitHub Releases](https://github.com/Lanser0614/php-ide/releases). Это имя используют установщик и команда обновления.
+
+Для пробной сборки запустите **Release VSIX → Run workflow** на ветке. В результате появится артефакт `php-ide-vsix` с файлом `php-ide.vsix`. Шаг публикации релиза выполняется только для тегов с префиксом `v`.
 
 ## Настройки
 
 | Настройка | По умолчанию | Описание |
 | --- | --- | --- |
 | `phpIde.phpactor.enabled` | `true` | Запускать phpactor LSP |
-| `phpIde.phpactor.path` | `phpactor` | Имя из PATH / абсолютный путь |
+| `phpIde.phpactor.path` | `phpactor` | Имя команды или путь к Phpactor |
 | `phpIde.laravelLsp.enabled` | `true` | Запускать Laravel LSP в Laravel-проектах |
-| `phpIde.laravelLsp.path` | `laravel-lsp` | Имя из PATH / абсолютный путь |
+| `phpIde.laravelLsp.path` | `laravel-lsp` | Имя команды или путь к Laravel LSP |
 | `phpIde.laravelLsp.phpEnvironment` | `auto` | `auto` / `herd` / `valet` / `sail` / `lando` / `ddev` / `local`. При `auto` подхватывается `Laravel.phpEnvironment` официального расширения, если задан |
 | `phpIde.laravelLsp.memoryLimit` | `512M` | `memory_limit` процесса Laravel LSP |
 | `phpIde.semanticHighlighting.enabled` | `true` | Семантическая подсветка PHP (классы, методы, свойства, переменные, параметры, константы, namespace) |
+| `phpIde.artisan.command` | `php artisan` | Команда запуска Artisan в корне Laravel-проекта |
+| `phpIde.routes.codeLens` | `true` | Показывать роуты над методами контроллера |
+| `phpIde.pint.command` | `""` | Команда запуска Pint. Пустая строка включает автоматический выбор версии |
+| `phpIde.update.profile` | `PHP Laravel developer` | Профиль, в который `php-ide-update` устанавливает VSIX |
+
+Для языка `[php]` расширение также задаёт `editor.defaultFormatter` = `local.php-ide` и `editor.formatOnSave` = `true`. Эти значения можно переопределить в настройках редактора.
 
 ## Структура проекта
 
-```
-src/
-  extension.ts        активация, команда «PHP: Новый класс»
-  classGenerator.ts   чистые функции: PSR-4, FQCN, генерация кода класса (без vscode)
-  lsp.ts              LSP-клиенты phpactor и laravel-lsp (vscode-languageclient)
-  completion.ts       встроенный fallback-autocomplete
-  eloquentCompletion.ts  методы Laravel, модели, связи и типы в цепочках
-  phpactorIndex.ts    проверка пути Eloquent Builder в индексе Phpactor
-  phpText.ts          разбор импортов и маскирование строк, комментариев и HTML
-  phpIndexer.ts       regex-индексатор PHP-файлов (без vscode)
-  semanticTokens.ts   расчёт семантических токенов PHP (без vscode)
-  semanticProvider.ts регистрация DocumentSemanticTokensProvider
-themes/
-  phpstorm-islands-dark.json  тема «PHPStorm Islands Dark (PHP IDE)»
-  phpstorm-darcula.json       тема «PHPStorm Darcula (PHP IDE)»
-test/
-  classGenerator.test.ts
-  eloquentCompletion.test.ts
-  extension.test.ts
-  phpIndexer.test.ts
-  semanticTokens.test.ts
-examples/demo-project/  демо-проект с composer.json (PSR-4 App\ => src/)
-```
+Команды, настройки, темы и события активации объявлены в [package.json](https://github.com/Lanser0614/php-ide/blob/master/package.json). Точка входа — [src/extension.ts](https://github.com/Lanser0614/php-ide/blob/master/src/extension.ts). В таблице имена TypeScript-файлов указаны относительно `src/`.
+
+| Область | Где искать |
+| --- | --- |
+| Создание классов и импорты | `classGenerator.ts` — PSR-4 и генерация класса, `classNames.ts` — подсказки имён и вставка `use` |
+| Автодополнение PHP | `lsp.ts` — запуск серверов, `completion.ts` — подсказки, `phpIndexer.ts` и `phpText.ts` — индекс и разбор текста |
+| Laravel и Eloquent | `laravelProject.ts` — поиск корней, `eloquentCompletion.ts` — методы и связи, `laravelContracts.ts` — реализации интерфейсов, `phpactorIndex.ts` — проверка индекса Builder |
+| Роуты | `routeStore.ts` и `routes.ts` — Artisan и разбор файлов, `routeAction.ts`, `routeDefinition.ts` и `controllerRoutes.ts` — навигация, `routesView.ts` и [media/](https://github.com/Lanser0614/php-ide/tree/master/media) — вкладка Laravel Routes |
+| Форматирование | `formatter.ts` — команды редактора и выбор Pint, `pint.ts` — исключения и запуск, [config/pint.json](https://github.com/Lanser0614/php-ide/blob/master/config/pint.json) — правила |
+| Подсветка и иконки | `semanticProvider.ts`, `semanticTokens.ts`, [themes/](https://github.com/Lanser0614/php-ide/tree/master/themes) — подсветка. `classIcon.ts`, `fileIcons.ts`, `iconTheme.ts`, `iconThemeSync.ts` и [icons/](https://github.com/Lanser0614/php-ide/tree/master/icons) — иконки |
+| Установка и обновление | [install.sh](https://github.com/Lanser0614/php-ide/blob/master/install.sh) — настройка профиля, `update.ts` — обновление из редактора |
+| Проверки | [test/](https://github.com/Lanser0614/php-ide/tree/master/test) — тесты расширения и установщика, [examples/demo-project/](https://github.com/Lanser0614/php-ide/tree/master/examples/demo-project) — проект для ручной проверки |
 
 ## Что дальше (до полноценной IDE)
 
 - Собрать брендированный **Code OSS** (product.json, иконки, встроенное расширение в сборку) — но уже после стабилизации фич.
 - Code Action «Создать класс» прямо из места использования / импорта.
-- Автодобавление `use` при автодополнении класса.
 - Полноценный LSP-клиент к phpactor как единственный источник правды вместо regex-fallback (или замена fallback на php-parser).
 - Интеграционные тесты в Extension Host.

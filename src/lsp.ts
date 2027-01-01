@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import type { BuiltinPhpCompletionProvider } from './completion';
 import { BUILDER } from './eloquentCompletion';
+import { isContractDiagnostic, isFalseContractError } from './laravelContracts';
 import { repairBuilderIndex } from './phpactorIndex';
 import { spawn } from 'node:child_process';
 import {
@@ -179,6 +180,7 @@ function phpactorMiddleware(
 ): LanguageClientOptions['middleware'] {
     let checking = false;
     let lastCheck = 0;
+    const versions = new Map<string, number>();
     return {
         async provideCompletionItem(document, position, context, token, next) {
             // start() может завершиться до регистрации провайдера в окне редактора.
@@ -200,7 +202,19 @@ function phpactorMiddleware(
         },
         handleDiagnostics(uri, diagnostics, next) {
             // Реальная ошибка остаётся видимой. Сервер сам обновит диагностику после переиндексации.
-            next(uri, diagnostics);
+            const key = uri.toString();
+            const version = (versions.get(key) ?? 0) + 1;
+            versions.set(key, version);
+            if (diagnostics.some(d => isContractDiagnostic(d.message))) {
+                // Скрываем только методы, которые нашлись в классе-реализации установленного Laravel.
+                void Promise.all(diagnostics.map(d => isFalseContractError(folder.uri.fsPath, d.message)))
+                    .catch(() => diagnostics.map(() => false))
+                    .then(hidden => {
+                        if (versions.get(key) === version) next(uri, diagnostics.filter((_, i) => !hidden[i]));
+                    });
+            } else {
+                next(uri, diagnostics);
+            }
             if (checking || Date.now() - lastCheck < 60000) return;
             if (!diagnostics.some(d => d.source === 'phpactor' &&
                 d.message.includes('does not exist on class "' + BUILDER + '<'))) return;

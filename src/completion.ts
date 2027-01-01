@@ -4,6 +4,7 @@ import { maskPhp, phpNames } from './phpText';
 import {
     EloquentIndex, LaravelApi, eloquentSuggestions, indexMigration, indexModel, loadLaravelApi, newEloquentIndex,
 } from './eloquentCompletion';
+import { contractSuggestions } from './laravelContracts';
 
 interface WorkspaceIndex {
     eloquent: EloquentIndex;
@@ -230,7 +231,8 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
         if (api) {
             const variable = before.match(/\$(\w+)\s*\??->\s*\w*$/);
             const suggestions = eloquentSuggestions(before, index.eloquent, api,
-                variable ? firstClassType(resolveVariableType(before, variable[1]) ?? '') : undefined);
+                variable ? firstClassType(resolveVariableType(before, variable[1]) ?? '') : undefined)
+                ?? (member ? await contractSuggestions(folder.uri.fsPath, before) : undefined);
             if (suggestions?.length) {
                 return suggestions.map(value => {
                     const item = new vscode.CompletionItem(value.name,

@@ -15,7 +15,8 @@
   "activationEvents": [
     "onLanguage:php",
     "onCommand:phpIde.createClass",
-    "onCommand:php-ide-update"
+    "onCommand:php-ide-update",
+    "workspaceContains:**/*.php"
   ],
   "main": "./out/src/extension.js",
   "contributes": {
@@ -48,12 +49,6 @@
           "command": "phpIde.createClass",
           "when": "explorerResourceIsFolder && resourceScheme == file",
           "group": "navigation@100"
-        }
-      ],
-      "commandPalette": [
-        {
-          "command": "php-ide-update",
-          "when": "extension == local.php-ide"
         }
       ]
     },

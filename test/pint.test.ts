@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { isExcluded, pintConfig, runPint } from '../src/pint';
+import { isExcluded, pintConfig, projectPint, runPint } from '../src/pint';
 
 test('Форматирование через Pint', async (t) => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'php-ide-pint-test-'));
@@ -11,11 +11,14 @@ test('Форматирование через Pint', async (t) => {
     const defaults = path.resolve(__dirname, '../../config/pint.json');
     const own = path.join(root, 'pint.json');
 
-    await t.test('pint.json проекта заменяет правила расширения', () => {
-        assert.equal(pintConfig(root, defaults), defaults);
+    await t.test('правила берутся только из pint.json проекта', () => {
+        assert.equal(pintConfig(root), undefined);
+        assert.equal(projectPint(root), undefined);
+        assert.equal(isExcluded(undefined, root, path.join(root, 'app/A.php')), false);
+        assert.equal(isExcluded(undefined, root, path.join(root, 'vendor/A.php')), true);
         assert.equal(JSON.parse(fs.readFileSync(defaults, 'utf8')).preset, 'laravel');
         fs.writeFileSync(own, JSON.stringify({ exclude: ['app/Legacy'], notName: ['*Stub.php'], notPath: ['gen/a.php'] }));
-        assert.equal(pintConfig(root, defaults), own);
+        assert.equal(pintConfig(root), own);
     });
     await t.test('исключения из pint.json и служебные папки', () => {
         const check = (file: string) => isExcluded(own, root, path.join(root, file));
@@ -35,6 +38,10 @@ test('Форматирование через Pint', async (t) => {
         const result = await runPint(command, fs.realpathSync(root), path.join(fs.realpathSync(root), 'pint.json'), 'A.php', 'код ');
         assert.match(result, /^КОД .*A\.phptrue$/);
         assert.equal(fs.existsSync(result.slice('КОД '.length, -'true'.length)), false);
+    });
+    await t.test('без pint.json правила не передаются', async () => {
+        const command = script('fs.writeFileSync(file, String(process.argv.some(arg => arg.startsWith("--config"))));');
+        assert.equal(await runPint(command, root, undefined, 'A.php', ''), 'false');
     });
     await t.test('сообщает синтаксическую ошибку', async () => {
         const command = script('console.log(JSON.stringify({ errors: [{ message: \'unexpected token "{"\' }] })); process.exit(1);');

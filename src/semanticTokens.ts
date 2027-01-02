@@ -1,4 +1,4 @@
-import { maskPhp } from './phpText';
+import { maskPhp, PROPERTY_DECLARATION } from './phpText';
 
 export const SEMANTIC_TOKEN_TYPES = [
     'namespace',
@@ -278,9 +278,7 @@ export function computeSemanticTokens(content: string): SemanticToken[] {
     }
 
     // 13. Объявления свойств (включая promoted): public string $name.
-    const propertyRegex =
-        /\b(?:public|protected|private|var|readonly|static)\b(?:\s+(?:public|protected|private|var|readonly|static)\b)*\s+(?:[?\\A-Za-z0-9_|\x80-\xff]+\s+)?(\$[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)/g;
-    while ((match = propertyRegex.exec(masked)) !== null) {
+    for (const match of masked.matchAll(PROPERTY_DECLARATION)) {
         const variable = match[1];
         const start = match.index + match[0].lastIndexOf(variable);
         add(start, variable.length, 'property');

@@ -55,6 +55,12 @@ curl -fsSL https://raw.githubusercontent.com/Lanser0614/php-ide/master/install.s
 | Создание новых классов | Команда **«PHP: Новый класс»** (палитра команд или правый клик по папке в проводнике) |
 | Автодополнение | LSP-клиенты для **phpactor** (общий PHP) и **laravel-lsp** (Laravel-специфика) + встроенный fallback, если phpactor не найден |
 
+### Поиск использований по Ctrl + клик
+
+В PHP-файле нажмите `Ctrl` и щёлкните левой кнопкой по имени в объявлении класса, интерфейса, трейта, enum, метода, функции, свойства или константы. Рядом с кодом появится до восьми совпадений с путями, номерами строк и фрагментами кода. Клик по пути открывает нужную строку. Ссылка «Все результаты с предпросмотром» открывает полный список в Peek. На вызове тот же жест ведёт к объявлению.
+
+Поиск использует провайдеры ссылок VS Code, например Phpactor. Нужна включённая настройка `editor.links`. На macOS используйте `Cmd` вместо `Ctrl`. Если для нескольких курсоров задано `editor.multiCursorModifier: ctrlCmd`, редактор открывает ссылки по `Alt` + клик.
+
 ### Из контроллера к роуту
 
 Над методом контроллера показана строка вида `GET /admin/designs/{design}/preview · admin.designs.preview`. Клик открывает нужную строку в `routes/`; если роутов несколько, появится список. То же делает команда **«PHP: Перейти к роуту»** (палитра или правый клик в контроллере). Строку можно отключить настройкой `phpIde.routes.codeLens`.
@@ -250,6 +256,7 @@ unzip -t "php-ide-$version.vsix" \
 | `phpIde.semanticHighlighting.enabled` | `true` | Семантическая подсветка PHP (классы, методы, свойства, переменные, параметры, константы, namespace) |
 | `phpIde.artisan.command` | `php artisan` | Команда запуска Artisan в корне Laravel-проекта |
 | `phpIde.routes.codeLens` | `true` | Показывать роуты над методами контроллера |
+| `phpIde.usages.ctrlClick` | `true` | Показывать использования по Ctrl + клик на объявлении. После изменения переоткройте файл |
 | `phpIde.pint.command` | `""` | Команда запуска Pint. Пустая строка включает автоматический выбор версии |
 | `phpIde.update.profile` | `PHP Laravel developer` | Профиль, в который `php-ide-update` устанавливает VSIX |
 
@@ -262,6 +269,7 @@ unzip -t "php-ide-$version.vsix" \
 | Область | Где искать |
 | --- | --- |
 | Создание классов и импорты | `classGenerator.ts` — PSR-4 и генерация класса, `classNames.ts` — подсказки имён и вставка `use` |
+| Поиск использований | `phpText.ts` — имена объявлений, `usages.ts` — ссылки, запрос к провайдерам и окно результатов |
 | Автодополнение PHP | `lsp.ts` — запуск серверов, `completion.ts` — подсказки, `workspaceIndex.ts` — обновление индекса проекта, `phpIndexer.ts` и `phpText.ts` — разбор PHP |
 | Laravel и Eloquent | `laravelProject.ts` — поиск корней, `eloquentCompletion.ts` — методы и связи, `laravelContracts.ts` — реализации интерфейсов, `phpactorIndex.ts` — проверка индекса Builder |
 | Роуты | `routeStore.ts` и `routes.ts` — Artisan и разбор файлов, `routeAction.ts`, `routeDefinition.ts` и `controllerRoutes.ts` — навигация, `routesView.ts` и [media/](https://github.com/Lanser0614/php-ide/tree/master/media) — вкладка Laravel Routes |

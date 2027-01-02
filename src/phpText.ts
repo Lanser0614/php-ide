@@ -92,6 +92,30 @@ export function maskPhp(content: string): string {
     return out.join('');
 }
 
+/** Обычные свойства и параметры конструктора с модификатором видимости. */
+export const PROPERTY_DECLARATION =
+    /\b(?:public|protected|private|var|readonly|static)\b(?:\s+(?:public|protected|private|var|readonly|static)\b)*\s+(?:[?\\A-Za-z0-9_|\x80-\xff]+\s+)?(\$[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)/g;
+
+/** Только имена объявлений. Вызовы, импорты и обращения к свойствам остаются у Go to Definition. */
+export function phpDeclarationNames(content: string): { start: number; name: string }[] {
+    const code = maskPhp(content);
+    const names: { start: number; name: string }[] = [];
+    const patterns = [
+        /(?<!::\s*)\b(?:class|interface|trait|enum)\s+(?!extends\b|implements\b)([A-Za-z_\x80-\xff][\w\x80-\xff]*)/gi,
+        /\bfunction\b\s*&?\s*([A-Za-z_\x80-\xff][\w\x80-\xff]*)\s*\(/gi,
+        /\bconst\s+(?:[?\\\w|]+\s+)?([A-Za-z_\x80-\xff][\w\x80-\xff]*)\s*=/gi,
+        /\bcase\s+([A-Za-z_\x80-\xff][\w\x80-\xff]*)\s*(?=[=;])/gi,
+        PROPERTY_DECLARATION,
+    ];
+    for (const pattern of patterns) {
+        for (const match of code.matchAll(pattern)) {
+            const name = match[1];
+            names.push({ start: match.index + match[0].lastIndexOf(name), name });
+        }
+    }
+    return names.sort((a, b) => a.start - b.start);
+}
+
 /** Разрешение имён для кода с одним namespace на файл. */
 export function phpNames(code: string) {
     const namespace = code.match(/\bnamespace\s+([\w\\\x80-\xff]+)\s*[;{]/i)?.[1] ?? '';

@@ -9,6 +9,7 @@ import { BUILDER } from './eloquentCompletion';
 import { isContractDiagnostic, isFalseContractError } from './laravelContracts';
 import { phpProjectFolders, laravelProjectFor } from './laravelProject';
 import { repairBuilderIndex } from './phpactorIndex';
+import { definitionMiddleware } from './usages';
 import { spawn } from 'node:child_process';
 import {
     LanguageClient,
@@ -192,6 +193,7 @@ function phpactorMiddleware(
     let lastCheck = 0;
     const versions = new Map<string, number>();
     return {
+        ...definitionMiddleware,
         async provideCompletionItem(document, position, context, token, next) {
             // start() может завершиться до регистрации провайдера в окне редактора.
             // Передаём ему подсказки только с первого фактического запроса.
@@ -320,6 +322,7 @@ export async function startLanguageServers(
             createServerOptions(command, [], root, name),
             {
                 documentSelector, workspaceFolder: folder,
+                middleware: definitionMiddleware,
                 initializationOptions: {
                     phpEnvironment: resolveLaravelPhpEnvironment(config),
                     memoryLimit: config.get<string>('laravelLsp.memoryLimit', '512M'),

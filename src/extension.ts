@@ -22,6 +22,7 @@ import { registerClassFileDecorations } from './fileIcons';
 import { registerFormatter } from './formatter';
 import { registerUpdateCommand } from './update';
 import { phpProjectFolders, phpProjectFor } from './laravelProject';
+import { registerUsages } from './usages';
 
 interface ProjectContext {
     root: string;
@@ -44,6 +45,7 @@ export function activate(context: vscode.ExtensionContext): void {
         context.subscriptions.push(registerSemanticHighlighting());
     }
     context.subscriptions.push(registerRouteDefinition());
+    context.subscriptions.push(registerUsages());
     context.subscriptions.push(registerFormatter(context));
     const routes = new RouteStore();
     context.subscriptions.push(routes, registerControllerRoutes(routes), registerRoutesView(context, routes));

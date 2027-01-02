@@ -175,6 +175,12 @@
           "default": "",
           "markdownDescription": "Команда запуска Laravel Pint. Пусто — `vendor/bin/pint` проекта, а если его нет, Pint из расширения. Команда должна видеть временные файлы этого компьютера, поэтому запуск внутри контейнера не подойдёт."
         },
+        "phpIde.usages.ctrlClick": {
+          "type": "boolean",
+          "scope": "resource",
+          "default": true,
+          "description": "Показывать использования рядом с объявлением PHP по Ctrl+клику. Для изменения настройки заново откройте файл."
+        },
         "phpIde.routes.codeLens": {
           "type": "boolean",
           "default": true,

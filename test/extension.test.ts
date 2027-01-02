@@ -41,6 +41,8 @@ test('Расширение на изолированных папках с им�
         languages: {
             registerCompletionItemProvider: (_: unknown, value: CompletionItemProvider) => { provider = value; },
             registerDefinitionProvider: () => ({ dispose: noop }),
+            registerDocumentLinkProvider: () => ({ dispose: noop }),
+            registerHoverProvider: () => ({ dispose: noop }),
             registerCodeLensProvider: () => ({ dispose: noop }),
             registerDocumentFormattingEditProvider: () => ({ dispose: noop }),
             registerDocumentSemanticTokensProvider: () => ({ dispose: noop }),
@@ -67,6 +69,7 @@ test('Расширение на изолированных папках с им�
             } },
         },
         window: {
+            onDidChangeActiveTextEditor: noop,
             activeTextEditor: undefined as { document: { uri: ReturnType<typeof file>; languageId: string; getText(): string } } | undefined,
             showInputBox: async () => prompts.shift(),
             showQuickPick: async (items: { label: string; project?: unknown }[]) => {

@@ -1,4 +1,4 @@
-import { CLASS_DECLARATION, maskAnonymousClasses, maskPhp, phpNames } from './phpText';
+import { CLASS_DECLARATION, maskAnonymousClasses, maskAttributes, maskPhp, phpNames } from './phpText';
 
 export interface RouteLocation { file: string; line: number }
 
@@ -250,7 +250,7 @@ export interface ControllerMethod { controller: string; method: string; line: nu
 
 /** Классы (для __invoke) и методы файла с номерами строк. */
 export function controllerMethods(source: string): ControllerMethod[] {
-    const code = maskAnonymousClasses(maskPhp(source));
+    const code = maskAnonymousClasses(maskAttributes(maskPhp(source)));
     const { namespace } = phpNames(code);
     const found: ControllerMethod[] = [];
     const classes = [...code.matchAll(CLASS_DECLARATION)].filter(match => match[1].toLowerCase() === 'class');

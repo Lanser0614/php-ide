@@ -109,3 +109,40 @@ test('singular: параметры ресурсов', () => {
     for (const [plural, expected] of Object.entries(words)) assert.equal(singular(plural), expected, plural);
     assert.equal(scan("Route::apiResource('user-addresses', C::class)->only(['show']);")[0].uri, '/user-addresses/{user_address}');
 });
+
+test('controllerMethods: атрибуты на одной строке с методом', () => {
+    assert.deepEqual(controllerMethods(`<?php
+namespace App;
+#[Prefix('a')] class C {
+    #[Get('/x')] public function one() {}
+    #[Get('/y', [1, [2]])] #[Auth(new Role(['admin'])), Log] public function two() {}
+    #[Post(
+        '/z',
+    )] function three(#[Query] int $page) {}
+    #[Get('/hidden')] private function hidden() {}
+}`).map(({ method, line }) => [method, line + 1]), [['one', 4], ['two', 5], ['three', 8]]);
+});
+
+test('controllerMethods: анонимный класс с implements и недописанный код', () => {
+    for (const code of ['return new class implements X { public function no() {} };', '$this->', 'if ($x) {']) {
+        assert.deepEqual(controllerMethods(`<?php
+namespace App;
+class C {
+    public function a() {
+        ${code}
+    }
+    public function b() {}
+}`).map(item => [item.controller, item.method, item.line + 1]), [['App\\C', 'a', 4], ['App\\C', 'b', 7]], code);
+    }
+});
+
+test('controllerMethods: кириллица и эмодзи не сдвигают строки', () => {
+    assert.deepEqual(controllerMethods(`<?php
+// Привет, мир 🎉🎉
+namespace App;
+/* 👩‍💻 */
+class C {
+    #[Get('/привет/🎉')] public function a() { return 'ёж 🦔'; }
+    public function b() {}
+}`).map(({ method, line }) => [method, line + 1]), [['a', 6], ['b', 7]]);
+});

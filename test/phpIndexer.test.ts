@@ -63,6 +63,7 @@ test('indexPhpFile находит класс, методы, свойства и 
             { name: 'name', static: false },
             { name: 'count', static: true },
             { name: 'tags', static: false },
+            { name: 'sku', static: false },
         ],
     );
 
@@ -158,4 +159,98 @@ class Model extends \\Base\\Model {
     assert.deepEqual(model.properties.map(({ name, visibility }) => [name, visibility]),
         [['both', 'public'], ['dnf', 'public'], ['name', 'public'], ['id', 'public'], ['spaced', 'protected']]);
     assert.equal(model.parentFqcn, 'Base\\Model');
+});
+
+const properties = (code: string) => indexPhpFile('<?php\n' + code).classes[0].properties
+    .map(({ name, visibility, static: isStatic }) => `${visibility} ${isStatic ? 'static ' : ''}${name}`);
+const constants = (code: string) => indexPhpFile('<?php\n' + code).classes[0].constants;
+
+test('indexPhpFile: атрибуты на одной строке с объявлением', () => {
+    const code = `class A {
+    #[Inject] private Foo $f;
+    #[Inject(new Bag([1, [2]])), Other] #[Third(']')] protected static ?int $g = 1;
+    #[Multi(
+        [1],
+    )] public $h;
+    #[Flag] const X = 1;
+    #[Get('/x')] private static function run(#[SensitiveParameter] string $secret) {}
+}`;
+    assert.deepEqual(properties(code), ['private f', 'protected static g', 'public h']);
+    assert.deepEqual(constants(code), ['X']);
+    assert.deepEqual(indexPhpFile('<?php\n' + code).classes[0].methods.map(({ name, visibility, static: isStatic }) => [name, visibility, isStatic]),
+        [['run', 'private', true]]);
+});
+
+test('indexPhpFile: несколько объявлений в одном операторе и на одной строке', () => {
+    const code = `class A { public int $a; protected $b = [1, 'x, $no' => [2, 3]], $c,
+        $d = self::X; const X = 1, Y = [1, 2], Z = 'a, B = 1'; final public const int P = 1, Q = 2; private ?Foo $e; }`;
+    assert.deepEqual(properties(code), ['public a', 'protected b', 'protected c', 'protected d', 'private e']);
+    assert.deepEqual(constants(code), ['X', 'Y', 'Z', 'P', 'Q']);
+});
+
+test('indexPhpFile: promoted-свойства в одну и в несколько строк', () => {
+    const expected = ['private sku', 'public limit', 'protected list', 'public both'];
+    assert.deepEqual(properties(`class A {
+    public function __construct(private string $sku, int $plain, readonly int $limit = 5, protected array $list = [1, 2], $last = null, public A&B $both = new C(1, 2)) {}
+}`), expected);
+    assert.deepEqual(properties(`class A {
+    public function __construct(
+        private string $sku,
+        int $plain,
+        #[Config('a')] readonly int $limit = 5,
+        protected array $list = [1, 2],
+        $last = null,
+        public A&B $both = new C(1, 2),
+    ) {}
+}`), expected);
+    assert.deepEqual(properties('class A { public function __construct(private $a, $b, string $c) {} public function run(int $d, $e) {} }'), ['private a']);
+});
+
+test('indexPhpFile: переменные внутри методов не становятся свойствами', () => {
+    assert.deepEqual(properties(`class A {
+    public function a() { static $cache = [], $other; $f = static fn ($x) => $x; }
+    public function b()
+    {
+        static $line;
+    }
+    public string $hook { get => $this->hook; set (string $value) { static $n; $this->hook = $value; } }
+    public int $after;
+}`), ['public hook', 'public after']);
+});
+
+test('indexPhpFile: недописанный код не скрывает остальные члены', () => {
+    for (const broken of ['$this->', 'if ($x) {', '$this->call(', 'return new class extends X {']) {
+        const [symbol] = indexPhpFile(`<?php
+class A {
+    private int $before;
+    public function a() {
+        ${broken}
+    }
+    public int $x, $y;
+    public function b() {}
+}`).classes;
+        assert.deepEqual(symbol.methods.map(method => method.name), ['a', 'b'], broken);
+        assert.deepEqual(symbol.properties.map(property => property.name), ['before', 'x', 'y'], broken);
+    }
+});
+
+test('indexPhpFile: сигнатура, описание и @return', () => {
+    const [{ methods }] = indexPhpFile(`<?php
+class A {
+    /**
+     * Находит запись.
+     *
+     * @return static|null
+     */
+    public static function find(int $id, string $by = 'id'): ?static {}
+}`).classes;
+    assert.deepEqual(methods, [{ name: 'find', signature: "find(int $id, string $by = 'id'): ?static", summary: 'Находит запись.',
+        returns: 'static|null', static: true, visibility: 'public' }]);
+});
+
+test('indexPhpFile: enum с case, методом и константой', () => {
+    const [symbol] = indexPhpFile("<?php enum Status: string { case New = 'new'; #[Label('x')] case Old = 'old'; const string DEFAULT = 'new'; public function label(): string {} }").classes;
+    assert.equal(symbol.kind, 'enum');
+    assert.deepEqual(symbol.constants, ['New', 'Old', 'DEFAULT']);
+    assert.deepEqual(symbol.methods.map(method => method.name), ['label']);
 });

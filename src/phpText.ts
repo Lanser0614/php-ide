@@ -97,18 +97,113 @@ const IDENT = '[A-Za-z_\\x80-\\xff][\\w\\x80-\\xff]*';
 const TYPE = (atom => `\\??${atom}(?:\\s*[|&]\\s*${atom})*`)('(?:\\([^()$]*\\)|[\\\\\\w\\x80-\\xff]+)');
 
 /** Модификаторы свойства, включая private(set) из PHP 8.4. */
-export const PROPERTY_MODIFIERS = '(?:(?:(?:public|protected|private)(?:\\(set\\))?|var|readonly|static|final|abstract)\\s+)+';
+const PROPERTY_MODIFIERS = '(?:(?:(?:public|protected|private)(?:\\(set\\))?|var|readonly|static|final|abstract)\\s+)+';
 /** Переменная с необязательным типом перед ней. Имя — в первой группе. */
-export const TYPED_VARIABLE = `(?:${TYPE}\\s+)?(\\$${IDENT})`;
+const TYPED_VARIABLE = `(?:${TYPE}\\s+)?(\\$${IDENT})`;
 /** Обычные свойства и параметры конструктора с модификатором видимости. */
 export const PROPERTY_DECLARATION = new RegExp(`\\b${PROPERTY_MODIFIERS}${TYPED_VARIABLE}`, 'g');
 /** Константа, в том числе с типом: const string A = 'a'. */
 export const CONST_DECLARATION = new RegExp(`\\bconst\\s+(?:${TYPE}\\s+)?(${IDENT})\\s*=`, 'gi');
+const MODIFIERS_PREFIX = new RegExp('^' + PROPERTY_MODIFIERS);
+const PROPERTY_ITEM = new RegExp(`\\s*(\\$${IDENT})`, 'y');
+const CONST_ITEM = new RegExp(`\\s*(${IDENT})(?=\\s*=)`, 'y');
 /** case в enum. Ветки switch заканчиваются двоеточием и не подходят. */
 export const ENUM_CASE = new RegExp(`\\bcase\\s+(${IDENT})\\s*(?=[=;])`, 'gi');
 /** Вид и имя. В `new class extends Foo` имени нет, поэтому extends и implements исключены. */
 export const CLASS_DECLARATION =
     new RegExp(`(?<!::\\s*)\\b(class|interface|trait|enum)\\s+(?!(?:extends|implements)\\b)(${IDENT})`, 'gi');
+
+/** Позиция скобки, парной к открывающей, или -1. На вход нужен результат maskPhp. */
+function closingBracket(code: string, open: number): number {
+    let depth = 0;
+    for (let i = open; i < code.length; i++) {
+        if ('([{'.includes(code[i])) depth++;
+        else if (')]}'.includes(code[i]) && --depth === 0) return i;
+    }
+    return -1;
+}
+
+/** Убирает атрибуты #[...]: они могут стоять на одной строке с объявлением. Смещения сохраняются. */
+export function maskAttributes(code: string): string {
+    let result = '';
+    let from = 0;
+    for (let start; (start = code.indexOf('#[', from)) >= 0;) {
+        const end = closingBracket(code, start + 1);
+        // Атрибут ещё не дописан: остальной код не трогаем.
+        if (end < 0) break;
+        result += code.slice(from, start) + code.slice(start, end + 1).replace(/[^\n]/g, ' ');
+        from = end + 1;
+    }
+    return result + code.slice(from);
+}
+
+/** Тело класса без содержимого вложенных { }: остаются только его собственные объявления. */
+function classLevel(body: string): string {
+    let result = '';
+    let from = 0;
+    let depth = 0;
+    for (const { 0: brace, index } of body.matchAll(/[{}]/g)) {
+        if (brace === '{' && depth++ === 0) {
+            result += body.slice(from, index + 1);
+            from = index + 1;
+        } else if (brace === '}' && --depth === 0) {
+            result += body.slice(from, index).replace(/[^\n]/g, ' ');
+            from = index;
+        }
+    }
+    return result + body.slice(from);
+}
+
+/** Имена из списка через запятую: $x = [1, 2], $y; или X = 1, Y = 2; */
+function declaredNames(code: string, from: number, item: RegExp): string[] {
+    const names: string[] = [];
+    let depth = 0;
+    let next = true;
+    for (let i = from; i < code.length; i++) {
+        if (next) {
+            item.lastIndex = i;
+            const match = item.exec(code);
+            if (!match) break;
+            names.push(match[1]);
+            i = item.lastIndex;
+            next = false;
+        }
+        const ch = code[i];
+        if (ch === '(' || ch === '[') depth++;
+        else if (ch === ')' || ch === ']') depth--;
+        else if (ch === ';' || ch === '{' || ch === '}') break;
+        else if (ch === ',' && depth === 0) next = true;
+    }
+    return names;
+}
+
+export interface MemberDeclarations {
+    properties: { name: string; modifiers: string }[];
+    constants: string[];
+}
+
+/**
+ * Свойства (вместе с promoted) и константы из тела класса. Строки и атрибуты должны быть замаскированы.
+ * closed = false для недописанного класса: скобки в нём не сходятся, поэтому вложенный код не отбрасываем.
+ */
+export function memberDeclarations(body: string, closed: boolean): MemberDeclarations {
+    const code = closed ? classLevel(body) : body;
+    const constructor = /\bfunction\s+&?\s*__construct\s*\(/i.exec(code);
+    const open = constructor ? constructor.index + constructor[0].length - 1 : -1;
+    const close = constructor ? closingBracket(code, open) : -1;
+    const properties: MemberDeclarations['properties'] = [];
+    for (const match of code.matchAll(PROPERTY_DECLARATION)) {
+        const start = match.index + match[0].lastIndexOf(match[1]);
+        const modifiers = MODIFIERS_PREFIX.exec(match[0])![0];
+        // В конструкторе после запятой идёт следующий параметр, а не ещё одно свойство.
+        const promoted = open >= 0 && start > open && (close < 0 || start < close);
+        const names = promoted ? [match[1]] : declaredNames(code, start, PROPERTY_ITEM);
+        properties.push(...names.map(name => ({ name: name.slice(1), modifiers })));
+    }
+    const constants = [...code.matchAll(CONST_DECLARATION)].flatMap(match =>
+        declaredNames(code, match.index + match[0].lastIndexOf(match[1]), CONST_ITEM));
+    return { properties, constants };
+}
 
 /** Тела анонимных классов от { до }. На вход нужен результат maskPhp. */
 export function anonymousClassBodies(code: string): { start: number; end: number }[] {

@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/Lanser0614/php-ide/master/install.s
 
 ### Обновление установленного расширения
 
-В палитре команд (`Ctrl+Shift+P`) выберите **PHP IDE: php-ide-update**. Команда скачивает последний релиз через `curl`, сверяет SHA-256 и версию внутри VSIX с данными GitHub, устанавливает его в профиль из `phpIde.update.profile` и предлагает перезагрузить окно. Если вы используете другой профиль, укажите его имя перед обновлением. Если команда редактора отличается от `code`, задайте переменную окружения `CODE_BIN` и перезапустите редактор.
+В палитре команд (`Ctrl+Shift+P`) выберите **PHP IDE: php-ide-update**. Команда скачивает последний релиз через `curl`, сверяет SHA-256 и версию внутри VSIX с файлом `php-ide.json` из того же релиза, устанавливает его в профиль из `phpIde.update.profile` и предлагает перезагрузить окно. Если вы используете другой профиль, укажите его имя перед обновлением. Если команда редактора отличается от `code`, задайте переменную окружения `CODE_BIN` и перезапустите редактор.
 
 Для обновления из терминала повторите установку VSIX выше и выполните `Developer: Reload Window`. Если версия не изменилась, сравните вывод `--list-extensions --show-versions` для нужного профиля с [последним релизом](https://github.com/Lanser0614/php-ide/releases/latest). Обычный push в ветку не публикует [новую версию](#выпуск-версии).
 
@@ -239,9 +239,9 @@ unzip -t "php-ide-$version.vsix" \
 1. Обновите версию в `package.json` и `package-lock.json`. Для выпуска исправлений подходит `npm version patch --no-git-tag-version`. Команда обновляет оба файла без коммита и тега.
 2. Выполните [локальные проверки](#локальные-проверки) и [сборку VSIX](#сборка-vsix). Проверьте `git diff -- package.json package-lock.json` и включите оба файла в коммит выпуска.
 3. На коммите выпуска создайте и отправьте тег `vX.Y.Z`, где `X.Y.Z` совпадает с версией расширения. [Процесс Release VSIX](https://github.com/Lanser0614/php-ide/blob/master/.github/workflows/release.yml) запускается для тегов `v*` и останавливается, если тег не совпадает с версией в `package.json`. `install.sh` принимает только числовой формат `vX.Y.Z` и сверяет версию внутри архива с тегом.
-4. Проверьте [результат сборки](https://github.com/Lanser0614/php-ide/actions/workflows/release.yml) и файл `php-ide.vsix` в [GitHub Releases](https://github.com/Lanser0614/php-ide/releases). Это имя используют установщик и команда обновления.
+4. Проверьте [результат сборки](https://github.com/Lanser0614/php-ide/actions/workflows/release.yml) и файлы `php-ide.vsix` и `php-ide.json` в [GitHub Releases](https://github.com/Lanser0614/php-ide/releases). Эти имена используют установщик и команда обновления. В `php-ide.json` записаны версия и SHA-256, без него обновление из редактора не сработает.
 
-Для пробной сборки запустите **Release VSIX → Run workflow** на ветке. В результате появится артефакт `php-ide-vsix` с файлом `php-ide.vsix`. Шаг публикации релиза выполняется только для тегов с префиксом `v`.
+Для пробной сборки запустите **Release VSIX → Run workflow** на ветке. В результате появится артефакт `php-ide-vsix` с файлами `php-ide.vsix` и `php-ide.json`. Шаг публикации релиза выполняется только для тегов с префиксом `v`.
 
 ## Настройки
 

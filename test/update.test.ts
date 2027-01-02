@@ -55,7 +55,7 @@ test('php-ide-update устанавливает только проверенн�
     script('curl', `for last; do :; done
 case " $* " in *" --max-time "*) ;; *) exit 9 ;; esac
 case "$last" in
-  https://api.github.com/*) cat '${dir}/release.json' ;;
+  https://github.com/Lanser0614/php-ide/releases/latest/download/php-ide.json) cat '${dir}/release.json' ;;
   https://github.com/Lanser0614/php-ide/releases/download/v1.2.3/php-ide.vsix)
     while [ "$1" != -o ]; do shift; done; cp '${dir}/file.vsix' "$2" ;;
   *) exit 8 ;;
@@ -78,13 +78,13 @@ esac`);
             showInformationMessage: async (text: string) => { infos.push(text); },
         },
     }, () => require('../src/update') as typeof import('../src/update')).registerUpdateCommand();
-    const release = (file: Buffer, digest: string | null = 'sha256:' + createHash('sha256').update(file).digest('hex'), tag = 'v1.2.3') => {
+    const release = (file: Buffer, sha256: string | null = createHash('sha256').update(file).digest('hex'), version = '1.2.3') => {
         fs.writeFileSync(path.join(dir, 'file.vsix'), file);
-        fs.writeFileSync(path.join(dir, 'release.json'), JSON.stringify({ tag_name: tag, assets: [{ name: 'php-ide.vsix', digest }] }));
+        fs.writeFileSync(path.join(dir, 'release.json'), JSON.stringify({ version, sha256 }));
     };
     const calls = () => fs.existsSync(path.join(dir, 'calls')) ? fs.readFileSync(path.join(dir, 'calls'), 'utf8') : '';
 
-    release(vsix('1.2.3'), 'sha256:' + 'a'.repeat(64));
+    release(vsix('1.2.3'), 'a'.repeat(64));
     await update();
     release(vsix('1.2.2'));
     await update();
@@ -92,18 +92,20 @@ esac`);
     await update();
     release(vsix('1.2.3'), null);
     await update();
-    release(vsix('1.2.3'), undefined, 'nightly');
+    release(vsix('1.2.3'), undefined, '../nightly');
+    await update();
+    fs.writeFileSync(path.join(dir, 'release.json'), '<html>');
     await update();
     assert.deepEqual(errors.map(text => text.replace(/^.* — /, '')), [
         'не совпала контрольная сумма php-ide.vsix', 'неожиданное расширение или версия: local.php-ide@1.2.2',
-        'неожиданное расширение или версия: local.other@1.2.3', 'GitHub не вернул SHA-256 релиза',
-        'не нашёл стабильный релиз с файлом php-ide.vsix',
+        'неожиданное расширение или версия: local.other@1.2.3', 'в php-ide.json нет версии или SHA-256',
+        'в php-ide.json нет версии или SHA-256', 'не удалось прочитать php-ide.json',
     ]);
     assert.equal(calls(), '');
 
     release(vsix('1.2.3'));
     await update();
-    assert.equal(errors.length, 5);
+    assert.equal(errors.length, 6);
     assert.equal(calls(), '--profile Профиль --install-extension --force\n');
     assert.deepEqual(infos, ['PHP IDE обновлён до версии 1.2.3.']);
 });

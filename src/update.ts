@@ -9,6 +9,7 @@ import { vsixIdentity } from './vsix';
 const REPO = 'Lanser0614/php-ide';
 const EXTENSION = 'local.php-ide';
 const ASSET = 'php-ide.vsix';
+const MANIFEST = 'php-ide.json';
 const CURL = ['--proto', '=https', '--proto-redir', '=https', '--connect-timeout', '15', '--retry', '2', '-fsSL'];
 
 function run(command: string, args: string[], timeout: number): Promise<string> {
@@ -22,17 +23,25 @@ function run(command: string, args: string[], timeout: number): Promise<string> 
     });
 }
 
-/** Тег и SHA-256 последнего релиза. Те же проверки делает install.sh. */
+/**
+ * Версия и SHA-256 последнего релиза из файла, который публикует release.yml.
+ * GitHub API не используем: без авторизации он отвечает 403 после 60 запросов в час с одного IP.
+ */
 async function latestRelease(): Promise<{ tag: string; digest: string }> {
-    const release = JSON.parse(await run('curl',
-        [...CURL, '--max-time', '30', `https://api.github.com/repos/${REPO}/releases/latest`], 120000)) as
-        { tag_name?: string; assets?: { name: string; digest?: string | null }[] };
-    const tag = release.tag_name ?? '';
-    const asset = release.assets?.find(item => item.name === ASSET);
-    if (!asset || !/^v\d+\.\d+\.\d+$/.test(tag)) throw new Error('не нашёл стабильный релиз с файлом ' + ASSET);
-    const digest = asset.digest?.match(/^sha256:([0-9a-f]{64})$/)?.[1];
-    if (!digest) throw new Error('GitHub не вернул SHA-256 релиза');
-    return { tag, digest };
+    const text = await run('curl',
+        [...CURL, '--max-time', '30', `https://github.com/${REPO}/releases/latest/download/${MANIFEST}`], 120000);
+    let release: { version?: unknown; sha256?: unknown };
+    try {
+        release = JSON.parse(text) as typeof release;
+    } catch {
+        throw new Error('не удалось прочитать ' + MANIFEST);
+    }
+    const { version, sha256 } = release;
+    if (typeof version !== 'string' || !/^\d+\.\d+\.\d+$/.test(version)
+        || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) {
+        throw new Error('в ' + MANIFEST + ' нет версии или SHA-256');
+    }
+    return { tag: 'v' + version, digest: sha256 };
 }
 
 async function update(profile: string): Promise<string> {

@@ -56,6 +56,7 @@ test('Использования: клик по ссылке, переход к 
     const calls: string[] = [];
     let results = [reference, reference];
     let messages = 0;
+    const warnings: string[] = [];
     let reads = 0;
     let readFile = async () => new TextEncoder().encode(source);
     const source = Array.from({ length: 21 }, (_, line) => '    $user->save(' + line + ');  ').join('\r\n');
@@ -88,6 +89,7 @@ test('Использования: клик по ссылке, переход к 
         window: {
             activeTextEditor: editor,
             showInformationMessage() { messages++; },
+            showWarningMessage(text: string) { warnings.push(text); },
             createTreeView(_: string, options: { treeDataProvider: typeof provider }) { provider = options.treeDataProvider; return tree; },
             showTextDocument(_: unknown, options: { selection: Range }) { opened = options.selection; },
         },
@@ -110,7 +112,8 @@ test('Использования: клик по ссылке, переход к 
         try { return require('../src/usages') as typeof import('../src/usages'); }
         finally { Module._load = load; }
     })();
-    const subscription = usages.registerUsages();
+    let hasServer = true;
+    const subscription = usages.registerUsages(() => hasServer);
     const [link] = (await links.provideDocumentLinks(document, token))!;
     const click = () => commands.get(link.target!.path)!(...JSON.parse(link.target!.query));
     const definition = usages.definitionMiddleware.provideDefinition!;
@@ -164,6 +167,10 @@ test('Использования: клик по ссылке, переход к 
     await click();
     assert.equal(messages, 1);
     assert.equal(updates, 1);
+    hasServer = false;
+    await click();
+    assert.equal(messages, 1);
+    assert.match(warnings.join(), /^Не удалось найти использования save: Phpactor не запущен/);
 
     results = [reference];
     duringSearch = () => doc.version++;

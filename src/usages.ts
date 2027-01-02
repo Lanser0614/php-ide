@@ -56,7 +56,7 @@ function usagesOnly(document: vscode.TextDocument, word: vscode.Range, locations
     }).sort((a, b) => a.uri.fsPath.localeCompare(b.uri.fsPath) || a.range.start.compareTo(b.range.start));
 }
 
-export function registerUsages(): vscode.Disposable {
+export function registerUsages(hasServer: (uri: vscode.Uri) => boolean): vscode.Disposable {
     const view = new UsagesView();
     let current = 0;
 
@@ -85,7 +85,10 @@ export function registerUsages(): vscode.Disposable {
             if (!valid()) return;
             const locations = usagesOnly(doc, range, results ?? []);
             if (!locations.length) {
-                void vscode.window.showInformationMessage('Использований не найдено для ' + doc.getText(range) + '.');
+                const name = doc.getText(range);
+                if (hasServer(doc.uri)) void vscode.window.showInformationMessage('Использований не найдено для ' + name + '.');
+                else void vscode.window.showWarningMessage('Не удалось найти использования ' + name
+                    + ': Phpactor не запущен. Причина указана в «Вывод → PHP IDE».');
                 return;
             }
             // Единственное использование открываем сразу: выбирать не из чего.

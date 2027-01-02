@@ -7,7 +7,8 @@ import * as os from 'node:os';
 import type { BuiltinPhpCompletionProvider } from './completion';
 import { BUILDER } from './eloquentCompletion';
 import { isContractDiagnostic, isFalseContractError } from './laravelContracts';
-import { phpProjectFolders, laravelProjectFor } from './laravelProject';
+import { phpProjectFolders, phpProjectFor, laravelProjectFor } from './laravelProject';
+import { PhpactorCommands } from './phpactorCommands';
 import { repairBuilderIndex } from './phpactorIndex';
 import { definitionMiddleware } from './usages';
 import { spawn } from 'node:child_process';
@@ -20,6 +21,7 @@ import {
 } from 'vscode-languageclient/node';
 
 const clients: LanguageClient[] = [];
+const phpactors = new Map<string, LanguageClient>();
 let output: vscode.OutputChannel | undefined;
 
 function log(message: string): void {
@@ -269,11 +271,23 @@ function phpPatterns(root: string, projects: string[]): string[] {
     return patterns;
 }
 
+function phpactorFor(uri: vscode.Uri): LanguageClient | undefined {
+    const project = phpProjectFor(uri);
+    const client = project && phpactors.get(project.uri.toString());
+    return client?.isRunning() ? client : undefined;
+}
+
+export function isPhpactorRunning(uri: vscode.Uri): boolean {
+    return !!phpactorFor(uri);
+}
+
 export async function startLanguageServers(
     context: vscode.ExtensionContext, provider: BuiltinPhpCompletionProvider,
 ): Promise<void> {
     const folders = phpProjectFolders();
     const roots = folders.map(folder => folder.uri.fsPath);
+    const commands = new PhpactorCommands(phpactorFor);
+    context.subscriptions.push(commands);
     for (const folder of folders) {
         const config = vscode.workspace.getConfiguration('phpIde', folder.uri);
         const root = folder.uri.fsPath;
@@ -304,10 +318,14 @@ export async function startLanguageServers(
                 context.subscriptions.push(client.onDidChangeState(() => {
                     if (!client.isRunning()) provider.phpactor.delete(key);
                 }));
+                phpactors.set(key, client);
+                commands.attach(client);
                 if (await safeStart(client, name)) clients.push(client);
             } else {
                 log('phpactor не найден. Установите: composer global require phpactor/phpactor');
             }
+        } else {
+            log('phpactor отключён настройкой phpIde.phpactor.enabled (' + folder.name + ')');
         }
 
         if (!config.get<boolean>('laravelLsp.enabled', true) || !fs.existsSync(path.join(root, 'artisan'))) continue;

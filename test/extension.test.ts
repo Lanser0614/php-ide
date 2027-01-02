@@ -87,6 +87,7 @@ test('Расширение на изолированных папках с им�
             started.push(options);
         }
         onDidChangeState() {}
+        getFeature() { return {}; }
         async start() {}
         async stop() {}
     }

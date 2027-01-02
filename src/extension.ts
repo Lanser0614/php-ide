@@ -11,7 +11,7 @@ import {
     resolveClassPath,
     splitFqcn,
 } from './classGenerator';
-import { startLanguageServers, stopLanguageServers } from './lsp';
+import { isPhpactorRunning, startLanguageServers, stopLanguageServers } from './lsp';
 import { registerBuiltinCompletion } from './completion';
 import { registerSemanticHighlighting } from './semanticProvider';
 import { registerRouteDefinition } from './routeDefinition';
@@ -45,7 +45,7 @@ export function activate(context: vscode.ExtensionContext): void {
         context.subscriptions.push(registerSemanticHighlighting());
     }
     context.subscriptions.push(registerRouteDefinition());
-    context.subscriptions.push(registerUsages());
+    context.subscriptions.push(registerUsages(isPhpactorRunning));
     context.subscriptions.push(registerFormatter(context));
     const routes = new RouteStore();
     context.subscriptions.push(routes, registerControllerRoutes(routes), registerRoutesView(context, routes));

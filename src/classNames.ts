@@ -1,4 +1,4 @@
-import { maskPhp, phpNames } from './phpText';
+import { ANONYMOUS_CLASS, CLASS_DECLARATION, maskPhp, phpNames } from './phpText';
 
 export interface ClassNamePosition {
     prefix: string;
@@ -15,7 +15,9 @@ export function classNamePosition(before: string): ClassNamePosition | undefined
     if (!code.endsWith(prefix)) return undefined;
     const head = code.slice(0, -prefix.length);
     if (/(?:->|::)\s*$/.test(head)) return undefined;
-    if (/(?<!::\s*)\b(?:class|interface|trait|enum)\s+$/.test(head)) return { prefix, kind: 'declaration' };
+    // После new class имени нет, там пишут extends или implements.
+    if (/\bnew\s+(?:readonly\s+)?class\s+$/i.test(head)) return undefined;
+    if (/(?<![$\\])\b(?:class|interface|trait|enum)\s+$/.test(head) && !/(?:->|::)\s*\w+\s+$/.test(head)) return { prefix, kind: 'declaration' };
     if (/\b(?:function|const|namespace|as|goto)\s+&?\s*$/.test(head)) return undefined;
     if (/(?:^|[;}\s])use\s+$/.test(head)) {
         const depth = [...head].reduce((sum, ch) => sum + (ch === '{' ? 1 : ch === '}' ? -1 : 0), 0);
@@ -35,8 +37,9 @@ export function insertClass(content: string, fqcn: string, kind: ClassNamePositi
     if (kind === 'import') return { text: fqcn };
     const short = fqcn.split('\\').pop()!;
     const code = maskPhp(content);
-    const body = code.search(/\b(?:class|interface|trait|enum)\s+\w+[^;{]*\{/);
-    const top = body < 0 ? code : code.slice(0, body);
+    // Дальше начала класса use подключает трейты, а не импортирует имена.
+    const starts = [CLASS_DECLARATION, ANONYMOUS_CLASS].map(pattern => code.search(pattern)).filter(offset => offset >= 0);
+    const top = code.slice(0, Math.min(code.length, ...starts));
     const { namespace, imports } = phpNames(top);
     const imported = imports.get(short.toLowerCase());
     if (imported) return { text: imported.toLowerCase() === fqcn.toLowerCase() ? short : '\\' + fqcn };

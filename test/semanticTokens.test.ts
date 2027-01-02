@@ -154,3 +154,10 @@ test('semantic: анонимный класс и типизированная к
     const types = Object.fromEntries(computeSemanticTokens(code).map(({ start, length, type }) => [code.slice(start, start + length), type]));
     assert.deepEqual(types, { Migration: 'class', NAME: 'constant', up: 'method' });
 });
+
+test('semantic: слова после $class и $enum не подсвечиваются как имена классов', () => {
+    const code = '<?php if ($class instanceof Foo) {} foreach ($enum as $value) {} $this->trait instanceof Foo;';
+    const types = computeSemanticTokens(code).map(({ start, length, type }) => [code.slice(start, start + length), type]);
+    assert.deepEqual(types, [['$class', 'variable'], ['Foo', 'class'], ['$enum', 'variable'], ['$value', 'variable'],
+        ['$this', 'variable'], ['trait', 'property'], ['Foo', 'class']]);
+});

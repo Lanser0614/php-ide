@@ -202,3 +202,8 @@ test('Код для подсказки: от строки использован
     assert.equal(usageSnippet('x'.repeat(400), 0), 'x'.repeat(300) + '…');
     assert.equal(usageSnippet(code, 99), '');
 });
+
+test('Ctrl+клик: $class instanceof и $enum as не становятся объявлениями', () => {
+    const php = '<?php use Lib\\Enum as Base; function run($class) { if ($class instanceof Foo) {} foreach ($enum as $v) {} $a->class instanceof Foo; }';
+    assert.deepEqual(phpDeclarationNames(php).map(item => item.name), ['run']);
+});

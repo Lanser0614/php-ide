@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { ClassKind, ClassSymbol } from './phpIndexer';
-import { maskPhp, phpNames } from './phpText';
+import { enclosingClassName, maskPhp, phpNames } from './phpText';
 import { LaravelApi, eloquentSuggestions, loadLaravelApi } from './eloquentCompletion';
 import { WorkspaceIndex } from './workspaceIndex';
 import { ClassNamePosition, classNamePosition, insertClass } from './classNames';
@@ -115,13 +115,8 @@ function resolveVariableType(before: string, varName: string): string | undefine
 }
 
 function enclosingClass(before: string, index: WorkspaceIndex, content: string): ClassSymbol | undefined {
-    const matches = [
-        ...before.matchAll(/(?:class|interface|trait|enum)\s+([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)/g),
-    ];
-    if (matches.length === 0) {
-        return undefined;
-    }
-    const name = matches[matches.length - 1][1];
+    const name = enclosingClassName(before);
+    if (!name) return undefined;
     const { namespace } = phpNames(maskPhp(content));
     const fqcn = namespace ? `${namespace}\\${name}` : name;
     return index.classes.get(fqcn.toLowerCase());

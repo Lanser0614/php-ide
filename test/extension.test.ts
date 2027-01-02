@@ -130,6 +130,14 @@ test('Расширение на изолированных папках с им�
         assert.deepEqual(await suggest('new Oth'), []);
         assert.deepEqual(await suggest('new Oth', folders[1].uri.fsPath), ['Other']);
     });
+    await t.test('self:: и $this-> после $class, комментария и анонимного класса', async () => {
+        const start = 'namespace App;\nclass Counter { function run($class) { ';
+        for (const code of ['', 'if ($class instanceof Foo) {} ', 'foreach ($enum as $v) {} ', '// class of things\n',
+            '$x = new class extends Base { function a() {} }; ', '$x = new class(']) {
+            assert.deepEqual(await suggest(start + code + 'self::'), ['$count'], code);
+        }
+        assert.equal(await suggest(start + '$x = new class extends Base { function a() { self::'), undefined);
+    });
     await t.test('команда немедленно обновляет уже построенный индекс', async () => {
         assert.deepEqual(await suggest('new Inv'), []);
         prompts = ['Invoice', '\\Exception', ''];

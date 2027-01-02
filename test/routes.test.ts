@@ -146,3 +146,17 @@ class C {
     public function b() {}
 }`).map(({ method, line }) => [method, line + 1]), [['a', 6], ['b', 7]]);
 });
+
+test('controllerMethods: $class, ->class и импорт Enum не считаются объявлением класса', () => {
+    assert.deepEqual(controllerMethods(`<?php
+namespace App;
+use Lib\\Enum as BaseEnum;
+class C {
+    public function a($class, $enum) {
+        if ($class instanceof Foo) {}
+        foreach ($enum as $value) {}
+        return $this->class instanceof Foo || $this?->trait instanceof Foo;
+    }
+    public function b() {}
+}`).map(({ controller, method, line }) => [controller, method, line + 1]), [['App\\C', 'a', 5], ['App\\C', 'b', 10]]);
+});

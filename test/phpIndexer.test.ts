@@ -254,3 +254,16 @@ test('indexPhpFile: enum с case, методом и константой', () =>
     assert.deepEqual(symbol.constants, ['New', 'Old', 'DEFAULT']);
     assert.deepEqual(symbol.methods.map(method => method.name), ['label']);
 });
+
+test('indexPhpFile: переменные $class и $enum не создают классов', () => {
+    const { classes } = indexPhpFile(`<?php
+use Lib\\Enum as BaseEnum;
+use Trait as Other;
+class Real {
+    public function a($class) { if ($class instanceof Foo) {} foreach ($enum as $v) {} foreach ($this->enum as $v) {} }
+    public function b() {}
+}
+if ($interface instanceof Foo) { function helper() {} }
+final class Second {}`);
+    assert.deepEqual(classes.map(item => [item.name, item.methods.map(method => method.name)]), [['Real', ['a', 'b']], ['Second', []]]);
+});

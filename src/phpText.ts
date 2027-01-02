@@ -109,9 +109,12 @@ const PROPERTY_ITEM = new RegExp(`\\s*(\\$${IDENT})`, 'y');
 const CONST_ITEM = new RegExp(`\\s*(${IDENT})(?=\\s*=)`, 'y');
 /** case в enum. Ветки switch заканчиваются двоеточием и не подходят. */
 export const ENUM_CASE = new RegExp(`\\bcase\\s+(${IDENT})\\s*(?=[=;])`, 'gi');
-/** Вид и имя. В `new class extends Foo` имени нет, поэтому extends и implements исключены. */
+/**
+ * Вид и имя. Не подходят Foo::class, $class, $a->class и последняя часть Lib\Enum,
+ * а также ключевые слова вместо имени: new class extends Foo, use Enum as Base.
+ */
 export const CLASS_DECLARATION =
-    new RegExp(`(?<!::\\s*)\\b(class|interface|trait|enum)\\s+(?!(?:extends|implements)\\b)(${IDENT})`, 'gi');
+    new RegExp(`(?<!::\\s*|->\\s*|[$\\\\])\\b(class|interface|trait|enum)\\s+(?!(?:extends|implements|instanceof|as)\\b)(${IDENT})`, 'gi');
 
 /** Позиция скобки, парной к открывающей, или -1. На вход нужен результат maskPhp. */
 function closingBracket(code: string, open: number): number {
@@ -205,13 +208,16 @@ export function memberDeclarations(body: string, closed: boolean): MemberDeclara
     return { properties, constants };
 }
 
-/** Тела анонимных классов от { до }. На вход нужен результат maskPhp. */
-export function anonymousClassBodies(code: string): { start: number; end: number }[] {
+export const ANONYMOUS_CLASS = /\bnew\s+(?:#\[[^\]]*\]\s*)*(?:readonly\s+)?class\b/gi;
+
+/** Тела анонимных классов от { до }. У недописанного end = -1. */
+function anonymousClasses(code: string): { start: number; end: number }[] {
     const bodies: { start: number; end: number }[] = [];
-    for (const match of code.matchAll(/\bnew\s+(?:#\[[^\]]*\]\s*)*(?:readonly\s+)?class\b/gi)) {
+    for (const match of code.matchAll(ANONYMOUS_CLASS)) {
         // В аргументах конструктора могут быть замыкания, их фигурные скобки пропускаем.
         let depth = 0;
         let start = -1;
+        let end = -1;
         for (let i = match.index + match[0].length; i < code.length; i++) {
             const ch = code[i];
             if (start < 0 && ch === '(') depth++;
@@ -221,12 +227,25 @@ export function anonymousClassBodies(code: string): { start: number; end: number
                 depth = 1;
             } else if (start >= 0 && ch === '{') depth++;
             else if (start >= 0 && ch === '}' && --depth === 0) {
-                bodies.push({ start, end: i });
+                end = i;
                 break;
             }
         }
+        if (start >= 0) bodies.push({ start, end });
     }
     return bodies;
+}
+
+/** Дописанные тела анонимных классов. На вход нужен результат maskPhp. */
+export function anonymousClassBodies(code: string): { start: number; end: number }[] {
+    return anonymousClasses(code).filter(({ end }) => end >= 0);
+}
+
+/** Имя класса, внутри которого заканчивается код. У анонимного класса имени нет. */
+export function enclosingClassName(before: string): string | undefined {
+    const code = maskPhp(before);
+    if (anonymousClasses(code).some(({ end }) => end < 0)) return undefined;
+    return [...code.matchAll(CLASS_DECLARATION)].pop()?.[2];
 }
 
 /** Убирает тела анонимных классов: их методы не принадлежат внешнему классу. Смещения сохраняются. */

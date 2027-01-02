@@ -28,3 +28,21 @@ test('insertClass: use, то же пространство имён и конф�
     assert.deepEqual(insert('<?php\nnamespace App\\Http;\n', () => true), { text: '\\App\\Models\\Product' });
     assert.deepEqual(insert('<?php\nuse prod', free, 'import'), { text: 'App\\Models\\Product' });
 });
+
+test('classNamePosition: $class и анонимный класс — не объявление', () => {
+    for (const code of ['$class inst', 'foreach ($enum a', '$a->class inst']) assert.notEqual(at(code)?.split(':')[0], 'declaration', code);
+    for (const code of ['new class ext', 'return new readonly class impl']) assert.equal(at(code), undefined, code);
+    assert.equal(at('new class extends prod'), 'reference:prod');
+    assert.equal(at('new class(1) implements prod'), 'reference:prod');
+    assert.equal(at('readonly class prod'), 'declaration:prod');
+});
+
+test('insertClass: $class до импортов и трейты анонимного класса', () => {
+    const line = (code: string) => insertClass(code, 'App\\Models\\Product', 'reference', () => false).use?.line;
+    assert.equal(line('<?php\nif ($class instanceof Foo) {}\nuse A\\B;\n'), 3);
+    for (const head of ['class', 'class(1)', 'class extends Migration', 'readonly class implements X']) {
+        assert.equal(line(`<?php\nuse A\\B;\n\nreturn new ${head} {\n    use Some;\n};`), 2, head);
+        // Класс ещё не закрыт: его пишут прямо сейчас.
+        assert.equal(line(`<?php\nuse A\\B;\n\nreturn new ${head} {\n    use Some;\n`), 2, head);
+    }
+});

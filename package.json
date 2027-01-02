@@ -2,7 +2,7 @@
   "name": "php-ide",
   "displayName": "PHP IDE (прототип)",
   "description": "Прототип PHP IDE для Code OSS / VS Code: создание классов по PSR-4, автодополнение через phpactor и Laravel LSP.",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "publisher": "local",
   "license": "MIT",
   "engines": {

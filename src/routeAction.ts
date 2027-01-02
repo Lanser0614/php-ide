@@ -17,7 +17,7 @@ const QUALIFIED = '[\\\\A-Za-z_\\x80-\\xff][\\\\A-Za-z0-9_\\x80-\\xff]*';
  * Возвращает контроллер, метод и тип токена под курсором, либо null.
  */
 export function routeActionAt(text: string, offset: number): RouteAction | null {
-    const pair = new RegExp(`(${IDENT})::class\\s*,\\s*['"](${IDENT})['"]`, 'g');
+    const pair = new RegExp(`(${QUALIFIED})::class\\s*,\\s*['"](${IDENT})['"]`, 'g');
     let match: RegExpExecArray | null;
     while ((match = pair.exec(text)) !== null) {
         const classStart = match.index;

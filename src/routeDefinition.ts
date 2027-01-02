@@ -1,7 +1,9 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
+import { indexPhpFile } from './phpIndexer';
 import { phpNames } from './phpText';
+import { phpProjectFor } from './laravelProject';
 import { parsePsr4, resolveClassPath } from './classGenerator';
 import { findClassOffset, findMethodOffset, offsetToPosition, routeActionAt } from './routeAction';
 
@@ -13,12 +15,8 @@ async function readFile(uri: vscode.Uri): Promise<string> {
 async function locateControllerFile(
     fqcn: string,
     shortName: string,
-    root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    root: string,
 ): Promise<{ path: string; content: string } | undefined> {
-    if (!root) {
-        return undefined;
-    }
-
     const tryPath = async (candidate: string): Promise<string | undefined> => {
         const abs = path.resolve(root, ...candidate.split('/'));
         if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
@@ -54,15 +52,17 @@ async function locateControllerFile(
         }
     }
 
-    // 3. Поиск файла по имени класса в воркспейсе.
+    // 3. Поиск файла по имени класса в этом же проекте. Вложенные приложения пропускаем.
     const candidates = await vscode.workspace.findFiles(
-        `**/${shortName}.php`,
+        new vscode.RelativePattern(vscode.Uri.file(root), `**/${shortName}.php`),
         '**/{vendor,node_modules,storage}/**',
-        20,
     );
     for (const uri of candidates) {
+        if (phpProjectFor(uri)?.uri.fsPath !== root) continue;
         const content = await readFile(uri);
-        if (new RegExp(`\\b(?:class|interface|trait|enum)\\s+${shortName}\\b`).test(content)) {
+        // Имя без namespace бывает в старых роутах 'UserController@index', тогда подходит любой.
+        if (indexPhpFile(content).classes.some(item =>
+            (fqcn.includes('\\') ? item.fqcn : item.name).toLowerCase() === fqcn.toLowerCase())) {
             return { path: uri.fsPath, content };
         }
     }
@@ -100,7 +100,8 @@ export function registerRouteDefinition(): vscode.Disposable {
                 const names = phpNames(document.getText());
                 const fqcn = names.resolve(action.controller);
                 const shortName = action.controller.split('\\').pop() ?? action.controller;
-                const file = await locateControllerFile(fqcn, shortName);
+                const root = phpProjectFor(document.uri)?.uri.fsPath;
+                const file = root && await locateControllerFile(fqcn, shortName, root);
                 if (!file) {
                     return undefined;
                 }

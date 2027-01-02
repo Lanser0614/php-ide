@@ -36,13 +36,12 @@ test('Расширение на изолированных папках с им�
         Uri: { file }, Position: class {}, Selection: class {}, Range: class {}, TextEdit: class {},
         CompletionItemKind: { Field: 4 }, CompletionItem: class { constructor(public label: string, public kind: number) {} },
         RelativePattern: class { constructor(public base: typeof folders[number]) {} },
-        Disposable: { from: () => ({ dispose: noop }) },
+        Disposable: class { static from() { return { dispose: noop }; } },
         commands: { registerCommand: (id: string, handler: typeof create) => { if (id === 'phpIde.createClass') create = handler; }, executeCommand: noop },
         languages: {
             registerCompletionItemProvider: (_: unknown, value: CompletionItemProvider) => { provider = value; },
             registerDefinitionProvider: () => ({ dispose: noop }),
             registerDocumentLinkProvider: () => ({ dispose: noop }),
-            registerHoverProvider: () => ({ dispose: noop }),
             registerCodeLensProvider: () => ({ dispose: noop }),
             registerDocumentFormattingEditProvider: () => ({ dispose: noop }),
             registerDocumentSemanticTokensProvider: () => ({ dispose: noop }),
@@ -55,7 +54,7 @@ test('Расширение на изолированных папках с им�
                 (key === 'phpactor.enabled' || key === 'laravelLsp.enabled') && enabled }),
             getWorkspaceFolder: (uri: Uri) => folders.find(f => uri.fsPath.startsWith(f.uri.fsPath)),
             createFileSystemWatcher: () => ({ onDidCreate: noop, onDidChange: noop, onDidDelete: noop }),
-            onDidChangeConfiguration: noop, onDidChangeWorkspaceFolders: noop, onDidOpenTextDocument: noop,
+            onDidChangeTextDocument: noop, onDidChangeConfiguration: noop, onDidChangeWorkspaceFolders: noop, onDidOpenTextDocument: noop,
             onDidSaveTextDocument: noop, onDidCreateFiles: noop, onDidDeleteFiles: noop, onDidRenameFiles: noop,
             openTextDocument: async (uri: Uri) => uri,
             findFiles: async (pattern: { base: typeof folders[number] }) => {

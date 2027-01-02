@@ -3,8 +3,6 @@ import type { LanguageClientOptions } from 'vscode-languageclient/node';
 import { phpDeclarationNames } from './phpText';
 
 const SHOW = 'phpIde.showUsages';
-const OPEN = 'phpIde.openUsage';
-const MAX_ROWS = 8;
 const selector = { language: 'php', scheme: 'file' };
 const linked = new WeakMap<vscode.TextDocument, { id: number; version: number; ranges: vscode.Range[] }>();
 let documentId = 0;
@@ -57,50 +55,23 @@ function usagesOnly(document: vscode.TextDocument, word: vscode.Range, locations
     }).sort((a, b) => a.uri.fsPath.localeCompare(b.uri.fsPath) || a.range.start.compareTo(b.range.start));
 }
 
-async function popup(name: string, locations: vscode.Location[], request: number): Promise<vscode.MarkdownString> {
-    const text = new vscode.MarkdownString('', true);
-    text.isTrusted = { enabledCommands: [OPEN] };
-    const action = (index: number) => 'command:' + OPEN + '?' + encodeURIComponent(JSON.stringify([request, index]));
-    text.appendMarkdown('$(references) **' + name + '** · Использований: **' + locations.length + '**\n\n');
-    if (!locations.length) {
-        return text.appendText('Использований не найдено. Для поиска в проекте нужен PHP-сервер с поддержкой ссылок, например Phpactor.');
-    }
-    // Не открываем весь проект для предпросмотра. Полный список доступен в Peek.
-    const previews = new Map<string, Thenable<vscode.TextDocument>>();
-    const rows = await Promise.all(locations.slice(0, MAX_ROWS).map(async ({ uri, range }) => {
-        try {
-            if (!previews.has(uri.toString())) previews.set(uri.toString(), vscode.workspace.openTextDocument(uri));
-            const doc = await previews.get(uri.toString())!;
-            return doc.lineAt(range.start.line).text.trim().replace(/\s+/g, ' ').slice(0, 96);
-        } catch {
-            return '';
-        }
-    }));
-    for (const [i, line] of rows.entries()) {
-        const { uri, range } = locations[i];
-        text.appendMarkdown('[$(file-code) ');
-        text.appendText(vscode.workspace.asRelativePath(uri) + ':' + (range.start.line + 1));
-        text.appendMarkdown('](' + action(i) + ')  ');
-        if (line) text.appendText(line);
-        text.appendMarkdown('\n\n');
-    }
-    return text.appendMarkdown('[$(list-tree) Все результаты с предпросмотром](' + action(-1) + ')');
-}
-
-interface Search {
-    id: number;
-    editor: vscode.TextEditor;
-    version: number;
-    range: vscode.Range;
-    locations: vscode.Location[];
-    hover?: vscode.Hover;
+function usageItems(locations: vscode.Location[]) {
+    return locations.map((location, index) => {
+        const { uri, range: { start } } = location;
+        const sameLine = (other?: vscode.Location) =>
+            other?.uri.toString() === uri.toString() && other.range.start.line === start.line;
+        const column = sameLine(locations[index - 1]) || sameLine(locations[index + 1])
+            ? ':' + (start.character + 1) : '';
+        return { label: vscode.workspace.asRelativePath(uri) + ':' + (start.line + 1) + column, location };
+    });
 }
 
 export function registerUsages(): vscode.Disposable {
-    let current: Search | undefined;
-    let serial = 0;
-    const valid = (search: Search) => current === search && vscode.window.activeTextEditor === search.editor
-        && search.editor.document.version === search.version && search.range.contains(search.editor.selection.active);
+    let current: vscode.CancellationTokenSource | undefined;
+    const cancel = () => {
+        current?.cancel();
+        current = undefined;
+    };
 
     async function show(id: number, index: number): Promise<void> {
         const editor = vscode.window.activeTextEditor;
@@ -114,52 +85,45 @@ export function registerUsages(): vscode.Disposable {
         clicks.set(doc, click);
         const position = range.start.translate(0, doc.getText(range).startsWith('$') ? 1 : 0);
         if (!range.contains(editor.selection.active)) editor.selection = new vscode.Selection(position, position);
-        const search: Search = { id: ++serial, editor, version: doc.version, range, locations: [] };
+        cancel();
+        const search = new vscode.CancellationTokenSource();
         current = search;
+        const valid = () => current === search && vscode.window.activeTextEditor === editor
+            && doc.version === entry.version && range.contains(editor.selection.active);
         try {
+            // Общее окно hover также показывает документацию и исходники от других расширений.
+            await vscode.commands.executeCommand('editor.action.hideHover');
+            if (!valid()) return;
             const results = await vscode.commands.executeCommand<vscode.Location[]>(
                 'vscode.executeReferenceProvider', doc.uri, position);
-            if (!valid(search)) return;
-            search.locations = usagesOnly(doc, range, results ?? []);
-            const content = await popup(doc.getText(range), search.locations, search.id);
-            if (!valid(search)) return;
-            await vscode.commands.executeCommand('editor.action.hideHover');
-            if (!valid(search)) return;
-            search.hover = new vscode.Hover(content, range);
-            await vscode.commands.executeCommand('editor.action.showHover', { focus: true });
+            click.pending = false;
+            if (!valid()) return;
+            const locations = usagesOnly(doc, range, results ?? []);
+            if (!locations.length) {
+                void vscode.window.showInformationMessage('Использований не найдено для ' + doc.getText(range) + '.');
+                return;
+            }
+            const picked = await vscode.window.showQuickPick(usageItems(locations), {
+                placeHolder: 'Использования ' + doc.getText(range) + ' · ' + locations.length,
+            }, search.token);
+            if (!picked || !valid()) return;
+            await vscode.window.showTextDocument(picked.location.uri, { selection: picked.location.range });
         } catch (error) {
-            if (valid(search)) void vscode.window.showWarningMessage('PHP IDE: ошибка поиска использований: ' + (error as Error).message);
+            if (valid()) void vscode.window.showWarningMessage('PHP IDE: ошибка поиска использований: ' + (error as Error).message);
         } finally {
             click.pending = false;
-        }
-    }
-
-    async function open(id: number, index: number): Promise<void> {
-        const search = current;
-        if (!search || search.id !== id || !valid(search) || !Number.isInteger(index)) return;
-        if (index === -1) {
-            await vscode.commands.executeCommand('editor.action.showReferences',
-                search.editor.document.uri, search.range.start, search.locations);
-        } else {
-            const result = search.locations[index];
-            if (result) await vscode.window.showTextDocument(result.uri, { selection: result.range });
+            if (current === search) current = undefined;
+            search.dispose();
         }
     }
 
     return vscode.Disposable.from(
         vscode.languages.registerDocumentLinkProvider(selector, { provideDocumentLinks: documentLinks }),
-        vscode.languages.registerHoverProvider(selector, {
-            provideHover(document, position) {
-                if (!current?.hover || current.editor.document !== document ||
-                    !current.range.contains(position) || !valid(current)) return;
-                // Одноразовая выдача: обычное наведение не должно снова показывать результаты.
-                const result = current.hover;
-                current.hover = undefined;
-                return result;
-            },
-        }),
         vscode.commands.registerCommand(SHOW, show),
-        vscode.commands.registerCommand(OPEN, open),
-        vscode.window.onDidChangeActiveTextEditor(() => { current = undefined; }),
+        vscode.window.onDidChangeActiveTextEditor(cancel),
+        vscode.workspace.onDidChangeTextDocument(event => {
+            if (current && event.document === vscode.window.activeTextEditor?.document && event.contentChanges.length) cancel();
+        }),
+        new vscode.Disposable(cancel),
     );
 }

@@ -58,6 +58,12 @@ test('Использования: клик по ссылке, переход к 
     let results = [reference, reference];
     let selected: number | undefined = 0;
     let messages = 0;
+    let disposed = 0;
+    let byButton = false;
+    let reads = 0;
+    let readFile = async () => new TextEncoder().encode(source);
+    const source = Array.from({ length: 21 }, (_, line) => '    $user->save(' + line + ');  ').join('\r\n');
+    const textDocuments: unknown[] = [];
     let changed!: (event: unknown) => void;
     let duringPick = () => {};
     let duringSearch = () => {};
@@ -68,10 +74,12 @@ test('Использования: клик по ссылке, переход к 
         Range,
         DocumentLink: class { constructor(public range: Range, public target: unknown) {} },
         Uri: { from: (parts: unknown) => parts },
+        ThemeIcon: class { constructor(public id: string) {} },
         Disposable: class { static from() { return { dispose() {} }; } },
         CancellationTokenSource: class {
-            token = { isCancellationRequested: false };
-            cancel() { this.token.isCancellationRequested = true; }
+            listeners: (() => void)[] = [];
+            token = { isCancellationRequested: false, onCancellationRequested: (fn: () => void) => this.listeners.push(fn) };
+            cancel() { this.token.isCancellationRequested = true; this.listeners.forEach(fn => fn()); }
             dispose() {}
         },
         languages: {
@@ -80,16 +88,34 @@ test('Использования: клик по ссылке, переход к 
         workspace: {
             getConfiguration: () => ({ get: () => enabled }),
             asRelativePath: () => 'app/Test.php',
+            textDocuments,
+            fs: { readFile: () => { reads++; return readFile(); } },
             onDidChangeTextDocument(handler: typeof changed) { changed = handler; },
-            openTextDocument() { assert.fail('Отображение списка не должно загружать исходники'); },
+            openTextDocument() { assert.fail('Код для подсказки читается без открытия документа'); },
         },
         window: {
             activeTextEditor: editor, onDidChangeActiveTextEditor() {},
             showInformationMessage() { messages++; },
-            async showQuickPick(items: vscode.QuickPickItem[], _: unknown, token: vscode.CancellationToken) {
-                lists.push(items);
-                duringPick();
-                return token.isCancellationRequested || selected === undefined ? undefined : items[selected];
+            createQuickPick() {
+                const on: Record<string, (event?: unknown) => void> = {};
+                const event = (name: string) => (handler: (event?: unknown) => void) => { on[name] = handler; };
+                const list = {
+                    items: [] as vscode.QuickPickItem[], selectedItems: [] as vscode.QuickPickItem[], activeItems: [],
+                    onDidAccept: event('accept'), onDidTriggerItemButton: event('button'), onDidHide: event('hide'),
+                    closed: false,
+                    dispose() { list.closed = true; disposed++; },
+                    show() {
+                        lists.push(list.items);
+                        duringPick();
+                        if (list.closed) return;
+                        const item = selected === undefined ? undefined : list.items[selected];
+                        if (!item) return on.hide();
+                        if (byButton) return on.button({ item });
+                        list.selectedItems = [item];
+                        on.accept();
+                    },
+                };
+                return list;
             },
             showTextDocument(_: unknown, options: { selection: Range }) { opened = options.selection; },
         },
@@ -126,9 +152,9 @@ test('Использования: клик по ссылке, переход к 
     await request;
     assert.equal(searches, 1);
     assert.deepEqual(calls, ['editor.action.hideHover', 'vscode.executeReferenceProvider']);
-    assert.deepEqual(lists.map(items => items.map(item => item.label)), [['app/Test.php:5']]);
-    assert.equal(lists[0][0].description, undefined);
-    assert.equal(lists[0][0].detail, undefined);
+    // Повторы одного места считаются одним использованием: переходим без списка и чтения файлов.
+    assert.equal(lists.length, 0);
+    assert.equal(reads, 0);
     assert.equal(await definition(document, at, token, () => target), target);
     assert.equal(opened, reference.range);
 
@@ -139,13 +165,19 @@ test('Использования: клик по ссылке, переход к 
     results.push({ uri, range: new Range(new Position(20, 8), new Position(20, 12)) });
     selected = undefined;
     await click();
-    assert.equal(lists[1].length, 12);
-    assert.equal(lists[1][0].label, 'app/Test.php:11');
-    assert.deepEqual(lists[1].slice(-2).map(item => item.label), ['app/Test.php:21:3', 'app/Test.php:21:9']);
+    assert.equal(lists[0].length, 12);
+    assert.equal(lists[0][0].label, 'app/Test.php:11');
+    assert.equal(lists[0][0].description, undefined);
+    assert.equal(lists[0][0].detail, undefined);
+    assert.deepEqual(lists[0].slice(-2).map(item => item.label), ['app/Test.php:21:3', 'app/Test.php:21:9']);
+    assert.equal(lists[0][0].buttons![0].tooltip, '$user->save(10);');
+    assert.equal(reads, 1, 'Один файл читается один раз на поиск');
     assert.equal(opened, undefined);
     selected = 11;
+    byButton = true;
     await click();
     assert.equal(opened, results[11].range);
+    byButton = false;
 
     opened = undefined;
     duringPick = () => changed({ document: doc, contentChanges: [{}] });
@@ -154,14 +186,30 @@ test('Использования: клик по ссылке, переход к 
     results = [];
     await click();
     assert.equal(messages, 1);
-    assert.equal(lists.length, 4);
+    assert.equal(lists.length, 3);
 
-    results = [reference];
+    // Несохранённый текст открытого файла важнее диска, длинная строка обрезается.
+    duringPick = () => {};
+    results = [reference, { uri, range: new Range(new Position(6, 0), new Position(6, 4)) }];
+    selected = 0;
+    textDocuments.push({ uri, getText: () => '\n\n\n\n' + 'x'.repeat(400) });
+    await click();
+    assert.equal(lists[3][0].buttons![0].tooltip, 'x'.repeat(300) + '…');
+    // Ошибка чтения убирает только иконку, переход работает.
+    textDocuments.length = 0;
+    readFile = async () => { throw new Error('нет файла'); };
+    opened = undefined;
+    await click();
+    assert.deepEqual(lists[4][0].buttons, []);
+    assert.equal(opened, reference.range);
+    assert.equal(disposed, lists.length);
+
+    opened = undefined;
     duringSearch = () => doc.version++;
     const count = searches;
     await click();
     await click();
-    assert.equal(lists.length, 4);
+    assert.equal(lists.length, 5);
     assert.equal(searches, count + 1);
     assert.equal(opened, undefined);
     assert.ok(calls.every(id => id === 'editor.action.hideHover' || id === 'vscode.executeReferenceProvider'));

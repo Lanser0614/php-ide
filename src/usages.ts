@@ -55,14 +55,71 @@ function usagesOnly(document: vscode.TextDocument, word: vscode.Range, locations
     }).sort((a, b) => a.uri.fsPath.localeCompare(b.uri.fsPath) || a.range.start.compareTo(b.range.start));
 }
 
-function usageItems(locations: vscode.Location[]) {
+interface UsageItem extends vscode.QuickPickItem { location: vscode.Location }
+
+const READ_BATCH = 16;
+const MAX_CODE = 300;
+
+/** Строки кода для подсказок. Читаем файлы без openTextDocument, чтобы не открывать их в LSP-серверах. */
+async function usageCode(locations: vscode.Location[], valid: () => boolean): Promise<string[]> {
+    const uris = [...new Map(locations.map(({ uri }) => [uri.toString(), uri])).values()];
+    const files = new Map<string, string[]>();
+    // В открытом файле могут быть несохранённые правки, номера строк относятся к ним.
+    const open = new Map(vscode.workspace.textDocuments.map(doc => [doc.uri.toString(), doc]));
+    for (let offset = 0; offset < uris.length && valid(); offset += READ_BATCH) {
+        await Promise.all(uris.slice(offset, offset + READ_BATCH).map(async uri => {
+            const id = uri.toString();
+            try {
+                const text = open.get(id)?.getText()
+                    ?? new TextDecoder('utf-8').decode(await vscode.workspace.fs.readFile(uri));
+                files.set(id, text.split(/\r\n|\r|\n/));
+            } catch {
+                // Без кода строка списка остаётся рабочей, у неё просто нет иконки.
+            }
+        }));
+    }
+    return locations.map(({ uri, range }) => {
+        const code = files.get(uri.toString())?.[range.start.line]?.trim() ?? '';
+        return code.length > MAX_CODE ? code.slice(0, MAX_CODE) + '…' : code;
+    });
+}
+
+function usageItems(locations: vscode.Location[], code: string[]): UsageItem[] {
     return locations.map((location, index) => {
         const { uri, range: { start } } = location;
         const sameLine = (other?: vscode.Location) =>
             other?.uri.toString() === uri.toString() && other.range.start.line === start.line;
         const column = sameLine(locations[index - 1]) || sameLine(locations[index + 1])
             ? ':' + (start.character + 1) : '';
-        return { label: vscode.workspace.asRelativePath(uri) + ':' + (start.line + 1) + column, location };
+        return {
+            label: vscode.workspace.asRelativePath(uri) + ':' + (start.line + 1) + column, location,
+            // Подсказка на всю строку (QuickPickItem.tooltip) недоступна: это proposed API.
+            buttons: code[index] ? [{ iconPath: new vscode.ThemeIcon('eye'), tooltip: code[index] }] : [],
+        };
+    });
+}
+
+/** showQuickPick не показывает кнопки в строках, поэтому создаём список сами. */
+function pickUsage(items: UsageItem[], placeholder: string, token: vscode.CancellationToken): Promise<UsageItem | undefined> {
+    return new Promise(resolve => {
+        const list = vscode.window.createQuickPick<UsageItem>();
+        const done = (item?: UsageItem) => {
+            resolve(item);
+            subscriptions.dispose();
+            list.dispose();
+        };
+        const subscriptions = vscode.Disposable.from(
+            list.onDidAccept(() => {
+                const item = list.selectedItems[0] ?? list.activeItems[0];
+                if (item) done(item);
+            }),
+            list.onDidTriggerItemButton(({ item }) => done(item)),
+            list.onDidHide(() => done()),
+            token.onCancellationRequested(() => done()),
+        );
+        list.placeholder = placeholder;
+        list.items = items;
+        list.show();
     });
 }
 
@@ -103,11 +160,16 @@ export function registerUsages(): vscode.Disposable {
                 void vscode.window.showInformationMessage('Использований не найдено для ' + doc.getText(range) + '.');
                 return;
             }
-            const picked = await vscode.window.showQuickPick(usageItems(locations), {
-                placeHolder: 'Использования ' + doc.getText(range) + ' · ' + locations.length,
-            }, search.token);
-            if (!picked || !valid()) return;
-            await vscode.window.showTextDocument(picked.location.uri, { selection: picked.location.range });
+            let location: vscode.Location | undefined = locations[0];
+            // Единственное использование открываем сразу: выбирать не из чего.
+            if (locations.length > 1) {
+                const code = await usageCode(locations, valid);
+                if (!valid()) return;
+                location = (await pickUsage(usageItems(locations, code),
+                    'Использования ' + doc.getText(range) + ' · ' + locations.length, search.token))?.location;
+                if (!location || !valid()) return;
+            }
+            await vscode.window.showTextDocument(location.uri, { selection: location.range });
         } catch (error) {
             if (valid()) void vscode.window.showWarningMessage('PHP IDE: ошибка поиска использований: ' + (error as Error).message);
         } finally {

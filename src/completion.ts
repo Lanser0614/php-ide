@@ -1,20 +1,12 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
-import { ClassKind, ClassSymbol, FunctionSymbol, indexPhpFile } from './phpIndexer';
+import { ClassKind, ClassSymbol } from './phpIndexer';
 import { maskPhp, phpNames } from './phpText';
-import {
-    EloquentIndex, LaravelApi, eloquentSuggestions, indexMigration, indexModel, loadLaravelApi, newEloquentIndex,
-} from './eloquentCompletion';
+import { LaravelApi, eloquentSuggestions, loadLaravelApi } from './eloquentCompletion';
+import { WorkspaceIndex } from './workspaceIndex';
 import { ClassNamePosition, classNamePosition, insertClass } from './classNames';
-import { laravelProjectFor } from './laravelProject';
+import { phpProjectFor } from './laravelProject';
 import { contractSuggestions } from './laravelContracts';
-
-interface WorkspaceIndex {
-    eloquent: EloquentIndex;
-    classes: Map<string, ClassSymbol>;
-    byShortName: Map<string, ClassSymbol[]>;
-    functions: FunctionSymbol[];
-}
 
 const CLASS_KIND_MAP: Record<ClassKind, vscode.CompletionItemKind> = {
     class: vscode.CompletionItemKind.Class,
@@ -30,45 +22,6 @@ const BUILTIN_TYPES = new Set([
 ]);
 
 const MAX_ITEMS = 500;
-
-function addFileToIndex(index: WorkspaceIndex, content: string): void {
-    const file = indexPhpFile(content);
-    for (const cls of file.classes) {
-        indexModel(index.eloquent, cls, content);
-        const fqcnKey = cls.fqcn.toLowerCase();
-        index.classes.set(fqcnKey, cls);
-        const shortKey = cls.name.toLowerCase();
-        const list = index.byShortName.get(shortKey) ?? [];
-        if (!list.some((item) => item.fqcn.toLowerCase() === fqcnKey)) {
-            list.push(cls);
-        }
-        index.byShortName.set(shortKey, list);
-    }
-    index.functions.push(...file.functions);
-}
-
-async function buildWorkspaceIndex(folder: vscode.WorkspaceFolder): Promise<WorkspaceIndex> {
-    const index: WorkspaceIndex = { classes: new Map(), byShortName: new Map(), functions: [], eloquent: newEloquentIndex() };
-    const uris = await vscode.workspace.findFiles(
-        new vscode.RelativePattern(folder, '**/*.php'),
-        '**/{vendor,node_modules,.git,storage,out,dist}/**',
-        3000,
-    );
-    const decoder = new TextDecoder('utf-8');
-    for (let offset = 0; offset < uris.length; offset += 16) {
-        const batch = uris.slice(offset, offset + 16).filter(uri =>
-            vscode.workspace.getWorkspaceFolder(uri)?.uri.toString() === folder.uri.toString());
-        const results = await Promise.allSettled(batch.map(uri => vscode.workspace.fs.readFile(uri)));
-        for (const [i, result] of results.entries()) {
-            if (result.status === 'rejected') continue;
-            const content = decoder.decode(result.value);
-            const uri = batch[i];
-            if (uri.path.includes('/database/migrations/')) indexMigration(index.eloquent, content);
-            addFileToIndex(index, content);
-        }
-    }
-    return index;
-}
 
 function firstClassType(raw: string): string | undefined {
     for (const piece of raw.split('|')) {
@@ -94,8 +47,7 @@ function resolveClassName(
     const names = phpNames(maskPhp(content));
     const result = index.classes.get(names.resolve(type).toLowerCase());
     if (result || type.includes('\\') || names.imports.has(type.toLowerCase())) return result;
-    const candidates = index.byShortName.get(type.toLowerCase());
-    return candidates?.length === 1 ? candidates[0] : undefined;
+    return index.uniqueClass(type);
 }
 
 function resolveInherited(from: ClassSymbol, index: WorkspaceIndex): ClassSymbol | undefined {
@@ -177,17 +129,47 @@ function enclosingClass(before: string, index: WorkspaceIndex, content: string):
 
 export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvider {
     readonly phpactor = new Set<string>();
-    private readonly indexes = new Map<string, Promise<WorkspaceIndex>>();
+    private readonly indexes = new Map<string, WorkspaceIndex>();
     private readonly apis = new Map<string, Promise<LaravelApi | undefined>>();
 
-    readonly invalidate = (uri: vscode.Uri): void => {
-        const key = vscode.workspace.getWorkspaceFolder(uri)?.uri.toString();
-        if (!key) return;
-        if (/\/vendor\/(?:laravel\/framework|illuminate)\/|\/composer\.lock$/.test(uri.path)) {
+    readonly invalidate = (uri: vscode.Uri, deleted = false): void => {
+        if (uri.path.endsWith('/artisan')) {
+            this.indexes.clear();
             this.apis.clear();
-        } else if (!uri.path.includes('/vendor/')) {
+            return;
+        }
+        if (uri.path.includes('/vendor/') && !/\/vendor\/(?:laravel\/framework|illuminate)\//.test(uri.path)) return;
+        const folder = phpProjectFor(uri);
+        if (!folder) return;
+        const key = folder.uri.toString();
+        if (uri.path.includes('/vendor/') || uri.path.endsWith('/composer.lock')) {
+            this.apis.delete(folder.uri.fsPath);
+        } else if (uri.path.endsWith('.php')) {
+            this.indexes.get(key)?.invalidate(uri, deleted);
+        } else {
             this.indexes.delete(key);
         }
+    };
+
+    private async indexFor(folder: vscode.WorkspaceFolder): Promise<WorkspaceIndex | undefined> {
+        const key = folder.uri.toString();
+        let index = this.indexes.get(key);
+        if (!index) {
+            index = new WorkspaceIndex(folder);
+            this.indexes.set(key, index);
+        }
+        try {
+            if (await index.ready() && this.indexes.get(key) === index) return index;
+        } catch (error) {
+            if (this.indexes.get(key) === index) this.indexes.delete(key);
+            throw error;
+        }
+    }
+
+    readonly warmUp = (document: vscode.TextDocument): void => {
+        if (document.languageId !== 'php' || document.uri.scheme !== 'file') return;
+        const folder = phpProjectFor(document.uri);
+        if (folder) void this.indexFor(folder).catch(error => console.warn('PHP IDE: ошибка индексации', error));
     };
 
     async provideCompletionItems(
@@ -196,7 +178,7 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
         /** Классы из индекса Phpactor, включая vendor: полные имена. */
         externalClasses?: (query: string) => Promise<string[]>,
     ): Promise<vscode.CompletionItem[] | undefined> {
-        const folder = vscode.workspace.getWorkspaceFolder(document.uri);
+        const folder = phpProjectFor(document.uri);
         if (!folder || document.languageId !== 'php') return;
         const key = folder.uri.toString();
         const content = document.getText();
@@ -211,7 +193,7 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
         if (context.triggerCharacter === '$' && !/::\s*\$$/.test(before)) return;
 
         // В монорепозитории vendor лежит рядом с artisan, а не в корне окна.
-        const laravelRoot = (laravelProjectFor(document.uri) ?? folder).uri.fsPath;
+        const laravelRoot = folder.uri.fsPath;
         let api: LaravelApi | undefined;
         if (argument || member) {
             let pending = this.apis.get(laravelRoot);
@@ -225,16 +207,8 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
             api = await pending;
         }
         if ((!api && (argument || (fromPhpactor && !className))) || token.isCancellationRequested) return;
-        let building = this.indexes.get(key);
-        if (!building) {
-            building = buildWorkspaceIndex(folder);
-            this.indexes.set(key, building);
-            void building.catch(() => {
-                if (this.indexes.get(key) === building) this.indexes.delete(key);
-            });
-        }
-        const index = await building;
-        if (token.isCancellationRequested || this.indexes.get(key) !== building) return;
+        const index = await this.indexFor(folder);
+        if (!index || token.isCancellationRequested) return;
         if (!fromPhpactor && !argument && this.phpactor.has(key)) return;
         if (api) {
             const variable = before.match(/\$(\w+)\s*\??->\s*\w*$/);
@@ -425,22 +399,24 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
         const prefix = word.toLowerCase();
         const items: vscode.CompletionItem[] = [];
         const seenFunctions = new Set<string>();
-        for (const fn of index.functions) {
-            const key = fn.fqcn.toLowerCase();
-            if (seenFunctions.has(key)) {
-                continue;
-            }
-            if (prefix && !fn.name.toLowerCase().startsWith(prefix)) {
-                continue;
-            }
-            seenFunctions.add(key);
-            const item = new vscode.CompletionItem(fn.name, vscode.CompletionItemKind.Function);
-            item.insertText = fn.name;
-            item.detail = `${fn.fqcn}()`;
-            item.sortText = `1_${fn.name}`;
-            items.push(item);
-            if (items.length >= MAX_ITEMS) {
-                return items;
+        for (const functions of index.functions.values()) {
+            for (const fn of functions) {
+                const key = fn.fqcn.toLowerCase();
+                if (seenFunctions.has(key)) {
+                    continue;
+                }
+                if (prefix && !fn.name.toLowerCase().startsWith(prefix)) {
+                    continue;
+                }
+                seenFunctions.add(key);
+                const item = new vscode.CompletionItem(fn.name, vscode.CompletionItemKind.Function);
+                item.insertText = fn.name;
+                item.detail = `${fn.fqcn}()`;
+                item.sortText = `1_${fn.name}`;
+                items.push(item);
+                if (items.length >= MAX_ITEMS) {
+                    return items;
+                }
             }
         }
 
@@ -450,11 +426,14 @@ export class BuiltinPhpCompletionProvider implements vscode.CompletionItemProvid
 
 export function registerBuiltinCompletion() {
     const provider = new BuiltinPhpCompletionProvider();
-    const watcher = vscode.workspace.createFileSystemWatcher('**/*.{php,lock}');
+    const watcher = vscode.workspace.createFileSystemWatcher('**/{*.php,composer.lock,artisan}');
+    const active = vscode.window.activeTextEditor?.document;
+    if (active) provider.warmUp(active);
     const subscription = vscode.Disposable.from(
         watcher,
+        vscode.workspace.onDidOpenTextDocument(provider.warmUp),
         watcher.onDidCreate(provider.invalidate),
-        watcher.onDidDelete(provider.invalidate),
+        watcher.onDidDelete(uri => provider.invalidate(uri, true)),
         watcher.onDidChange(provider.invalidate),
         vscode.workspace.onDidSaveTextDocument(doc => {
             if (doc.languageId === 'php') provider.invalidate(doc.uri);

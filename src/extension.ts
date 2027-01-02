@@ -21,6 +21,7 @@ import { registerRoutesView } from './routesView';
 import { registerClassFileDecorations } from './fileIcons';
 import { registerFormatter } from './formatter';
 import { registerUpdateCommand } from './update';
+import { phpProjectFolders, phpProjectFor } from './laravelProject';
 
 interface ProjectContext {
     root: string;
@@ -54,23 +55,6 @@ export function activate(context: vscode.ExtensionContext): void {
 
 export async function deactivate(): Promise<void> {
     await stopLanguageServers();
-}
-
-function getWorkspaceFolder(resource?: vscode.Uri): vscode.WorkspaceFolder | undefined {
-    if (resource) {
-        const fromResource = vscode.workspace.getWorkspaceFolder(resource);
-        if (fromResource) {
-            return fromResource;
-        }
-    }
-    const activeUri = vscode.window.activeTextEditor?.document.uri;
-    if (activeUri) {
-        const fromActive = vscode.workspace.getWorkspaceFolder(activeUri);
-        if (fromActive) {
-            return fromActive;
-        }
-    }
-    return vscode.workspace.workspaceFolders?.[0];
 }
 
 function loadProject(folder: vscode.WorkspaceFolder): ProjectContext | undefined {
@@ -111,7 +95,23 @@ async function createClass(resource: vscode.Uri | undefined, invalidate: (uri: v
         }
     }
 
-    const folder = getWorkspaceFolder(resource);
+    const active = vscode.window.activeTextEditor?.document.uri;
+    let folder = targetFolder ? phpProjectFor(vscode.Uri.file(targetFolder), true)
+        : active && phpProjectFor(active);
+    if (!targetFolder && (!folder || !fs.existsSync(path.join(folder.uri.fsPath, 'composer.json')))) {
+        const projects = phpProjectFolders().filter(item =>
+            (!folder || item.uri.fsPath.startsWith(folder.uri.fsPath + path.sep)) &&
+            fs.existsSync(path.join(item.uri.fsPath, 'composer.json')));
+        if (projects.length > 1) {
+            const pick = await vscode.window.showQuickPick(
+                projects.map(project => ({ label: project.name, description: project.uri.fsPath, project })),
+                { title: 'Выберите PHP-проект' });
+            if (!pick) return;
+            folder = pick.project;
+        } else {
+            folder = projects[0] ?? folder ?? vscode.workspace.workspaceFolders?.[0];
+        }
+    }
     if (!folder) {
         void vscode.window.showErrorMessage('Откройте папку проекта (workspace), чтобы создать класс.');
         return;

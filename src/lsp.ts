@@ -7,7 +7,7 @@ import * as os from 'node:os';
 import type { BuiltinPhpCompletionProvider } from './completion';
 import { BUILDER } from './eloquentCompletion';
 import { isContractDiagnostic, isFalseContractError } from './laravelContracts';
-import { laravelProjectFor } from './laravelProject';
+import { phpProjectFolders, laravelProjectFor } from './laravelProject';
 import { repairBuilderIndex } from './phpactorIndex';
 import { spawn } from 'node:child_process';
 import {
@@ -102,7 +102,12 @@ function findBinary(command: string, root: string): string | undefined {
     }
     if (command.includes('/') || command.includes(path.sep)) {
         const resolved = path.resolve(root, command);
-        return fs.existsSync(resolved) ? resolved : undefined;
+        if (fs.existsSync(resolved)) return resolved;
+        // Сохраняем поддержку общего инструментария в корне монорепозитория.
+        const workspace = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(root))?.uri.fsPath;
+        if (!workspace || workspace === root) return undefined;
+        const shared = path.resolve(workspace, command);
+        return fs.existsSync(shared) ? shared : undefined;
     }
 
     const fromPath = searchPath(command);
@@ -241,15 +246,36 @@ function phpactorMiddleware(
     };
 }
 
+/** В смешанном workspace корневой Phpactor не должен отвечать за вложенные приложения. */
+function phpPatterns(root: string, projects: string[]): string[] {
+    const base = root.split(path.sep).join('/').replace(/\/$/, '').replace(/[[\]{}*?]/g, '[$&]');
+    const nested = projects.filter(child => child.startsWith(root + path.sep));
+    if (!nested.length) return [base + '/**/*.php'];
+    const patterns = [base + '/*.php'];
+    let entries: fs.Dirent[];
+    try {
+        entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch (error) {
+        log('Не удалось прочитать папку для LSP: ' + (error as Error).message);
+        return patterns;
+    }
+    for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const dir = path.join(root, entry.name);
+        if (!nested.includes(dir)) patterns.push(...phpPatterns(dir, nested));
+    }
+    return patterns;
+}
+
 export async function startLanguageServers(
     context: vscode.ExtensionContext, provider: BuiltinPhpCompletionProvider,
 ): Promise<void> {
-    for (const folder of vscode.workspace.workspaceFolders ?? []) {
-        if (folder.uri.scheme !== 'file') continue;
+    const folders = phpProjectFolders();
+    const roots = folders.map(folder => folder.uri.fsPath);
+    for (const folder of folders) {
         const config = vscode.workspace.getConfiguration('phpIde', folder.uri);
         const root = folder.uri.fsPath;
-        const pattern = root.split(path.sep).join('/').replace(/\/$/, '').replace(/[[\]{}*?]/g, '[$&]') + '/**/*.php';
-        const documentSelector = [{ scheme: 'file', pattern }];
+        const documentSelector = phpPatterns(root, roots).map(pattern => ({ scheme: 'file', pattern }));
         const key = folder.uri.toString();
         if (config.get<boolean>('phpactor.enabled', true)) {
             const command = findBinary(config.get<string>('phpactor.path', 'phpactor'), root);

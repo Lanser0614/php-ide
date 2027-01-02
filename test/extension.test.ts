@@ -9,7 +9,7 @@ import type { LanguageClientOptions } from 'vscode-languageclient/node';
 test('Расширение на изолированных папках с имитацией API редактора', async t => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'php-ide-workspace-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const file = (name: string) => ({ path: name, fsPath: name, scheme: 'file', toString: () => name });
+    const file = (name: string) => ({ path: name.split(path.sep).join('/'), fsPath: name, scheme: 'file', toString: () => name });
     const folders = ['one', 'two'].map(name => ({ name, uri: file(path.join(dir, name)) }));
     const root = folders[0].uri.fsPath;
     const src = path.join(root, 'extra');
@@ -22,9 +22,10 @@ test('Расширение на изолированных папках с им�
     fs.writeFileSync(path.join(src, 'Global.php'), '<?php\nclass Counter {public function globalOnly() {}}');
     fs.writeFileSync(path.join(folders[1].uri.fsPath, 'extra', 'Other.php'), '<?php\nclass Other {}');
 
-    let create!: (uri: unknown) => Promise<void>;
+    let create!: (uri?: unknown) => Promise<void>;
     let provider!: CompletionItemProvider;
     let prompts: string[] = [];
+    let selectedProject: string | undefined;
     let duringDialog = () => {};
     let afterRead = () => {};
     const warnings: string[] = [];
@@ -49,10 +50,11 @@ test('Расширение на изолированных папках с им�
         workspace: {
             workspaceFolders: folders,
             getConfiguration: () => ({ get: (key: string) => key.endsWith('.path') ? process.execPath :
-                key === 'phpactor.enabled' && enabled }),
+                (key === 'phpactor.enabled' || key === 'laravelLsp.enabled') && enabled }),
             getWorkspaceFolder: (uri: Uri) => folders.find(f => uri.fsPath.startsWith(f.uri.fsPath)),
             createFileSystemWatcher: () => ({ onDidCreate: noop, onDidChange: noop, onDidDelete: noop }),
-            onDidChangeConfiguration: noop, onDidChangeWorkspaceFolders: noop, onDidSaveTextDocument: noop, onDidCreateFiles: noop, onDidDeleteFiles: noop, onDidRenameFiles: noop,
+            onDidChangeConfiguration: noop, onDidChangeWorkspaceFolders: noop, onDidOpenTextDocument: noop,
+            onDidSaveTextDocument: noop, onDidCreateFiles: noop, onDidDeleteFiles: noop, onDidRenameFiles: noop,
             openTextDocument: async (uri: Uri) => uri,
             findFiles: async (pattern: { base: typeof folders[number] }) => {
                 const folder = path.join(pattern.base.uri.fsPath, 'extra');
@@ -65,8 +67,13 @@ test('Расширение на изолированных папках с им�
             } },
         },
         window: {
+            activeTextEditor: undefined as { document: { uri: ReturnType<typeof file>; languageId: string; getText(): string } } | undefined,
             showInputBox: async () => prompts.shift(),
-            showQuickPick: async () => { duringDialog(); return { label: 'class' }; },
+            showQuickPick: async (items: { label: string; project?: unknown }[]) => {
+                if (items[0]?.project) return items.find(item => item.label === selectedProject);
+                duringDialog();
+                return { label: 'class' };
+            },
             showTextDocument: async () => ({ revealRange: noop }),
             showInformationMessage: noop, showWarningMessage: (message: string) => { warnings.push(message); },
             createOutputChannel: () => ({ appendLine: noop }),
@@ -185,6 +192,65 @@ test('Расширение на изолированных папках с им�
         assert.equal(result[0], native);
         assert.equal(await suggest(code), undefined);
         assert.deepEqual(await suggest('new Oth', folders[1].uri.fsPath), ['Other']);
+    });
+    await t.test('два приложения внутри одной папки: раздельные подсказки, PSR-4 и клиенты LSP', async () => {
+        await extension.deactivate();
+        started.length = 0;
+        const mono = path.join(dir, 'mono');
+        folders.splice(0, folders.length, { name: 'mono', uri: file(mono) });
+        const apps = ['shop', 'admin'].map(name => path.join(mono, 'services', name));
+        for (const app of apps) {
+            fs.mkdirSync(path.join(app, 'extra'), { recursive: true });
+            fs.writeFileSync(path.join(app, 'artisan'), '');
+            fs.writeFileSync(path.join(app, 'composer.json'), JSON.stringify(composer));
+            fs.writeFileSync(path.join(app, 'extra/User.php'),
+                '<?php\nnamespace App;\nclass User { public function ' + path.basename(app) + 'Only() {} }');
+        }
+        const code = 'use App\\User;\n$u = new User(); $u->';
+        assert.deepEqual(await suggest(code, apps[0]), ['shopOnly']);
+        assert.deepEqual(await suggest(code, apps[1]), ['adminOnly']);
+        prompts = ['Product', '', ''];
+        await create(file(path.join(apps[0], 'extra')));
+        assert.match(fs.readFileSync(path.join(apps[0], 'extra/Product.php'), 'utf8'), /namespace App;/);
+        assert.deepEqual(await suggest('new Prod', apps[0]), ['Product']);
+        assert.deepEqual(await suggest('new Prod', apps[1]), []);
+        vscode.window.activeTextEditor = { document: {
+            uri: file(path.join(apps[1], 'extra/User.php')), languageId: 'php', getText: () => '<?php\nnamespace App;',
+        } };
+        prompts = ['App\\Account', '', ''];
+        await create();
+        assert.match(fs.readFileSync(path.join(apps[1], 'src/Account.php'), 'utf8'), /class Account/);
+        vscode.window.activeTextEditor = undefined;
+        selectedProject = 'shop';
+        prompts = ['App\\Basket', '', ''];
+        await create();
+        assert.ok(fs.existsSync(path.join(apps[0], 'src/Basket.php')));
+        assert.ok(!fs.existsSync(path.join(apps[1], 'src/Basket.php')));
+        const lsp = require('../src/lsp') as typeof import('../src/lsp');
+        await lsp.startLanguageServers(context, provider as import('../src/completion').BuiltinPhpCompletionProvider);
+        assert.equal(started.length, 4);
+        for (const app of apps) {
+            const clients = started.filter(opts => opts.workspaceFolder?.uri.fsPath === app);
+            assert.equal(clients.length, 2);
+            assert.ok(clients.some(opts => opts.middleware) && clients.some(opts => opts.initializationOptions));
+            for (const opts of clients) {
+                assert.deepEqual(opts.documentSelector, [{ scheme: 'file', pattern: file(app).path + '/**/*.php' }]);
+            }
+        }
+        await lsp.stopLanguageServers();
+        started.length = 0;
+        fs.writeFileSync(path.join(mono, 'composer.json'), JSON.stringify(composer));
+        fs.mkdirSync(path.join(mono, 'src'));
+        await lsp.startLanguageServers(context, provider as import('../src/completion').BuiltinPhpCompletionProvider);
+        const parent = started.filter(opts => opts.workspaceFolder?.uri.fsPath === mono);
+        assert.equal(parent.length, 1);
+        const selector = parent[0].documentSelector;
+        assert.ok(Array.isArray(selector));
+        assert.deepEqual(new Set(selector), new Set([
+            { scheme: 'file', pattern: file(mono).path + '/*.php' },
+            { scheme: 'file', pattern: file(mono).path + '/services/*.php' },
+            { scheme: 'file', pattern: file(mono).path + '/src/**/*.php' },
+        ]));
     });
     await extension.deactivate();
 });

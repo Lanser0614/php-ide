@@ -31,11 +31,35 @@ export function laravelProjects(): LaravelProject[] {
 }
 
 /** Проект, которому принадлежит файл: ближайшая вверх папка с artisan в пределах папки окна. */
-export function laravelProjectFor(uri: vscode.Uri): LaravelProject | undefined {
+export function laravelProjectFor(uri: vscode.Uri, directory = false): LaravelProject | undefined {
     const folder = vscode.workspace.getWorkspaceFolder(uri);
     if (folder?.uri.scheme !== 'file') return undefined;
-    for (let current = path.dirname(uri.fsPath); ; current = path.dirname(current)) {
+    for (let current = directory ? uri.fsPath : path.dirname(uri.fsPath); ; current = path.dirname(current)) {
         if (isLaravel(current)) return { name: path.basename(current), uri: vscode.Uri.file(current) };
         if (path.relative(folder.uri.fsPath, current) === '' || path.dirname(current) === current) return undefined;
     }
+}
+
+/** VS Code знает только папку окна. Для вложенного приложения задаём отдельный корень клиента и индекса. */
+export function phpProjectFor(uri: vscode.Uri, directory = false): vscode.WorkspaceFolder | undefined {
+    const folder = vscode.workspace.getWorkspaceFolder(uri);
+    if (!folder) return undefined;
+    const project = laravelProjectFor(uri, directory);
+    return project ? { ...project, index: folder.index } : folder;
+}
+
+export function phpProjectFolders(): vscode.WorkspaceFolder[] {
+    const projects = new Map<string, vscode.WorkspaceFolder>();
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+        if (folder.uri.scheme !== 'file') continue;
+        const roots = findLaravelRoots(folder.uri.fsPath);
+        if (!roots.length || fs.existsSync(path.join(folder.uri.fsPath, 'composer.json'))) {
+            projects.set(folder.uri.fsPath, folder);
+        }
+        for (const root of roots) {
+            projects.set(root, root === folder.uri.fsPath ? folder :
+                { name: path.basename(root), uri: vscode.Uri.file(root), index: folder.index });
+        }
+    }
+    return [...projects.values()];
 }

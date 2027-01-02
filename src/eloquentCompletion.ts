@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { ClassSymbol, MethodSymbol, indexPhpFile } from './phpIndexer';
+import { ClassSymbol, MethodSymbol, findMatchingBrace, indexPhpFile } from './phpIndexer';
 import { maskPhp, phpNames } from './phpText';
 
 export const BUILDER = 'Illuminate\\Database\\Eloquent\\Builder';
@@ -78,21 +78,70 @@ export function newEloquentIndex(): EloquentIndex {
     return { models: new Map(), columns: new Map() };
 }
 
-export function indexMigration(index: EloquentIndex, code: string): void {
-    for (const m of code.matchAll(/\bSchema::(?:create|table)\s*\(\s*['"](\w+)['"][^{]*\{([^}]+)\}/g)) {
-        const cols = index.columns.get(m[1]) ?? new Set<string>();
-        for (const field of m[2].matchAll(/\$\w+->(\w+)\s*\(\s*(?:['"](\w+)['"])?/g)) {
-            const [, type, name] = field;
+export interface MigrationChange {
+    table: string;
+    drop?: string[];
+    add?: string[];
+    reset?: boolean;
+}
+
+/** Храним операции, чтобы при правке ранней миграции повторить последующие без чтения файлов. */
+export function migrationChanges(code: string): MigrationChange[] {
+    const changes: MigrationChange[] = [];
+    if (!code.includes('<?')) code = '<?php ' + code;
+    let masked = maskPhp(code);
+    const up = /\bfunction\s+up\s*\([^)]*\)[^{;]*\{/i.exec(masked);
+    if (up) {
+        const open = up.index + up[0].length - 1;
+        const close = findMatchingBrace(masked, open);
+        code = code.slice(open, close < 0 ? undefined : close);
+        masked = masked.slice(open, close < 0 ? undefined : close);
+    } else if (/\bfunction\s+down\s*\(/i.test(masked)) {
+        return changes;
+    }
+    for (const m of code.matchAll(/\bSchema::(create|table|drop|dropIfExists)\s*\(\s*['"](\w+)['"]/g)) {
+        if (!masked.startsWith('Schema', m.index)) continue;
+        const [, operation, table] = m;
+        if (operation !== 'table') changes.push({ table, reset: true });
+        if (operation.startsWith('drop')) continue;
+        const callback = /^[^{;]*\{/.exec(masked.slice(m.index));
+        if (!callback) continue;
+        const open = m.index + callback[0].length - 1;
+        const close = findMatchingBrace(masked, open);
+        const body = code.slice(open, close < 0 ? undefined : close);
+        for (const field of body.matchAll(/\$\w+->(\w+)\s*\(([^)]*)\)/g)) {
+            if (masked[open + field.index] !== '$') continue;
+            const [, type, args] = field;
+            const name = args.match(/^\s*['"](\w+)['"]/)?.[1];
             if (type === 'timestamps' || type === 'timestampsTz') {
-                cols.add('created_at').add('updated_at');
+                changes.push({ table, add: ['created_at', 'updated_at'] });
             } else if (type === 'id' || type === 'softDeletes') {
-                cols.add(name ?? (type === 'id' ? 'id' : 'deleted_at'));
+                changes.push({ table, add: [name ?? (type === 'id' ? 'id' : 'deleted_at')] });
+            } else if (type === 'renameColumn' && name) {
+                const next = args.match(/,\s*['"](\w+)['"]/)?.[1];
+                if (next) changes.push({ table, drop: [name], add: [next] });
+            } else if (type === 'dropColumn') {
+                changes.push({ table, drop: [...args.matchAll(/['"](\w+)['"]/g)].map(item => item[1]) });
             } else if (name && !/^(index|unique|foreign|primary|drop\w*|rename\w*|fullText)$/.test(type)) {
-                cols.add(name);
+                changes.push({ table, add: [name] });
             }
         }
-        index.columns.set(m[1], cols);
     }
+    return changes;
+}
+
+export function applyMigration(index: EloquentIndex, changes: MigrationChange[]): void {
+    for (const { table, reset, drop, add } of changes) {
+        if (reset) index.columns.delete(table);
+        const columns = index.columns.get(table) ?? new Set<string>();
+        for (const name of drop ?? []) columns.delete(name);
+        for (const name of add ?? []) columns.add(name);
+        if (columns.size) index.columns.set(table, columns);
+    }
+}
+
+export function indexMigration(index: EloquentIndex, code: string): void {
+    applyMigration(index, migrationChanges(code));
 }
 
 export function indexModel(index: EloquentIndex, symbol: ClassSymbol, content: string): void {

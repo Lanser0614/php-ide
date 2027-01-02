@@ -43,7 +43,7 @@ export interface FileIndex {
 
 const IDENT = '[A-Za-z_\\x80-\\xff][A-Za-z0-9_\\x80-\\xff]*';
 
-function findMatchingBrace(text: string, openIndex: number): number {
+export function findMatchingBrace(text: string, openIndex: number): number {
     let depth = 0;
     let quote: string | null = null;
     for (let i = openIndex; i < text.length; i++) {

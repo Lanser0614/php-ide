@@ -36,6 +36,38 @@ indexMigration(index, "<?php Schema::create('users', function ($table) { $table-
 const prefix = '<?php\nnamespace App\\Http;\nuse App\\Models\\OrderRequest as Order;\n';
 const fullChain = "Order::query()\n ->where('user_id', $request->user()->id)\n ->with('items.product')\n ->orderByDesc('created_at')";
 
+test('миграции: только up(), renameColumn, dropColumn и удаление таблицы', () => {
+    const schema = newEloquentIndex();
+    indexMigration(schema, [
+        '<?php return new class extends Migration {',
+        'public function up(): void {',
+        "    Schema::create('users', function (Blueprint $table) {",
+        "        $table->id(); $table->string('name'); $table->string('old');",
+        "        $table->integer('a'); $table->integer('b');",
+        '    });',
+        '}',
+        "public function down(): void { Schema::dropIfExists('users'); }",
+        '};',
+    ].join('\n'));
+    assert.deepEqual([...schema.columns.get('users')!], ['id', 'name', 'old', 'a', 'b']);
+    indexMigration(schema, [
+        '<?php class UpdateUsers extends Migration {',
+        "public function down() { Schema::table('users', function ($t) { $t->string('old'); }); }",
+        'public function up(): void {',
+        "    Schema::table('users', function ($t) {",
+        "        $t->renameColumn('name', 'display_name');",
+        "        $t->dropColumn('old'); $t->dropColumn(['a', 'b']);",
+        "        // $t->dropColumn('id'); }",
+        '    });',
+        "    /* Schema::drop('users'); */",
+        '}',
+        '}',
+    ].join('\n'));
+    assert.deepEqual([...schema.columns.get('users')!], ['id', 'display_name']);
+    indexMigration(schema, "<?php Schema::dropIfExists('users');");
+    assert.equal(schema.columns.has('users'), false);
+});
+
 test('Eloquent по исходникам установленного Laravel', async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'php-ide-eloquent-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));

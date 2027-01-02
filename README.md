@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/Lanser0614/php-ide/master/install.s
 
 ### Обновление установленного расширения
 
-В палитре команд (`Ctrl+Shift+P`) выберите **PHP IDE: php-ide-update**. Команда запускает `curl` и `code`, устанавливает последний релиз в профиль из `phpIde.update.profile` и предлагает перезагрузить окно. Если вы используете другой профиль, укажите его имя перед обновлением.
+В палитре команд (`Ctrl+Shift+P`) выберите **PHP IDE: php-ide-update**. Команда скачивает последний релиз через `curl`, сверяет SHA-256 и версию внутри VSIX с данными GitHub, устанавливает его в профиль из `phpIde.update.profile` и предлагает перезагрузить окно. Если вы используете другой профиль, укажите его имя перед обновлением. Если команда редактора отличается от `code`, задайте переменную окружения `CODE_BIN` и перезапустите редактор.
 
 Для обновления из терминала повторите установку VSIX выше и выполните `Developer: Reload Window`. Если версия не изменилась, сравните вывод `--list-extensions --show-versions` для нужного профиля с [последним релизом](https://github.com/Lanser0614/php-ide/releases/latest). Обычный push в ветку не публикует [новую версию](#выпуск-версии).
 
@@ -59,7 +59,7 @@ curl -fsSL https://raw.githubusercontent.com/Lanser0614/php-ide/master/install.s
 
 В PHP-файле нажмите `Ctrl` и щёлкните левой кнопкой по имени в объявлении класса, интерфейса, трейта, enum, метода, функции, свойства или константы. Если использование одно, редактор сразу перейдёт к нему. Если их несколько, внизу откроется панель «Использования PHP» с путями и номерами строк. Если в строке несколько совпадений, рядом указан номер столбца. Наведите мышь на строку списка, и рядом появится код этого места с подсветкой. Клик или Enter открывает выбранное место, `Ctrl+F` в панели ищет по списку. На вызове тот же жест ведёт к объявлению.
 
-Поиск использует провайдеры ссылок VS Code, например Phpactor. Нужна включённая настройка `editor.links`. На macOS используйте `Cmd` вместо `Ctrl`. Если для нескольких курсоров задано `editor.multiCursorModifier: ctrlCmd`, редактор открывает ссылки по `Alt` + клик.
+Поиск использует провайдеры ссылок VS Code, например Phpactor. Если ничего не найдено и Phpactor не запущен, расширение сообщит об этом. Нужна включённая настройка `editor.links`. На macOS используйте `Cmd` вместо `Ctrl`. Если для нескольких курсоров задано `editor.multiCursorModifier: ctrlCmd`, редактор открывает ссылки по `Alt` + клик.
 
 ### Из контроллера к роуту
 
@@ -113,9 +113,9 @@ curl -fsSL https://raw.githubusercontent.com/Lanser0614/php-ide/master/install.s
 
 ### Форматирование (Laravel Pint)
 
-PHP-файл форматируется при сохранении (`Ctrl+S` / `Cmd+S`) или командой `Format Document`. Расширение запускает команду из `phpIde.pint.command`, если она задана. Иначе оно использует `vendor/bin/pint` проекта, а при его отсутствии — Pint из VSIX. Для встроенной версии нужен PHP CLI 8.2+.
+PHP-файл форматируется при сохранении (`Ctrl+S` / `Cmd+S`) или командой `Format Document`, если в проекте есть `pint.json` или `vendor/bin/pint` либо задана команда `phpIde.pint.command`. В остальных проектах расширение не меняет код. Сначала оно берёт команду из настройки, затем `vendor/bin/pint` проекта, затем Pint из VSIX. Для встроенной версии нужен PHP CLI 8.2+.
 
-Правила по умолчанию лежат в `config/pint.json` расширения. Команда **«PHP: Настроить правила форматирования (pint.json)»** копирует их в корень проекта или открывает существующий `pint.json`. Настройки проекта полностью заменяют встроенные. Для совпадения с CI используйте ту же версию Pint и тот же файл правил.
+Чтобы включить форматирование, выполните команду **«PHP: Настроить правила форматирования (pint.json)»**. Она копирует правила из `config/pint.json` расширения в корень проекта или открывает существующий `pint.json`. Если в проекте есть Pint, но нет `pint.json`, действует стандартный набор правил Pint. Для совпадения с CI используйте ту же версию Pint и тот же файл правил.
 
 Pint обрабатывает временную копию открытого файла. Команде нужен доступ к временному каталогу компьютера и файлу правил. Расширение пропускает `*.blade.php`, файлы в `vendor/`, `node_modules/`, корневых `storage/` и `bootstrap/cache/`, а также исключения из `exclude`, `notName` и `notPath`.
 
@@ -200,9 +200,9 @@ npm test
 python3 test/installer_test.py
 ```
 
-`npm test` компилирует TypeScript, создаёт `out/php-ide-icon-theme.json` и запускает тесты из `out/test/*.test.js`. Для проверки одного модуля после изменений выполните, например, `npm run compile && node --test out/test/pint.test.js`.
+`npm test` компилирует TypeScript, собирает расширение в `out/extension.js` через esbuild ([scripts/bundle.js](https://github.com/Lanser0614/php-ide/blob/master/scripts/bundle.js)), создаёт `out/php-ide-icon-theme.json` и запускает тесты из `out/test/*.test.js`. Для проверки одного модуля после изменений выполните, например, `npm run compile && node --test out/test/pint.test.js`.
 
-Тесты `install.sh` запускаются отдельно. Они используют временный профиль и подменяют `code`, `gh` и `curl`. В процессе выпуска GitHub Actions выполняет только набор `npm test`.
+Тесты `install.sh` запускаются отдельно. Они используют временный профиль и подменяют `code`, `gh` и `curl`. GitHub Actions выполняет оба набора и пробную сборку VSIX при каждом push и pull request, а при выпуске — оба набора перед публикацией.
 
 ### Отладка в редакторе
 
@@ -212,9 +212,9 @@ python3 test/installer_test.py
 
 | Симптом | Что проверить |
 | --- | --- |
-| Роуты видны, а Laravel LSP не запустился | Вкладка ищет `artisan` до трёх уровней вглубь. Для LSP откройте папку с `artisan` как корень рабочей области или добавьте её отдельной папкой. Сообщения запуска — в «Вывод → PHP IDE». |
+| Роуты видны, а Laravel LSP не запустился | Проверьте сообщения запуска в «Вывод → PHP IDE» и путь `phpIde.laravelLsp.path`. Вложенные приложения поддерживаются до трёх уровней. Более глубокое добавьте в рабочую область отдельной папкой. После добавления папки перезагрузите окно. |
 | Видны только роуты из файлов | В корне тестового Laravel-проекта проверьте `php artisan route:list --json --no-ansi`. Для Docker задайте в `phpIde.artisan.command` только команду запуска Artisan. Расширение добавляет аргументы само. Затем выполните «PHP: Обновить роуты Laravel». |
-| PHP не форматируется | Вызовите `Format Document With...` и выберите PHP IDE. Проверьте сообщение Pint в строке состояния, доступность `php` и [исключения форматирования](#форматирование-laravel-pint). |
+| PHP не форматируется | Проверьте, что в проекте есть `pint.json` или `vendor/bin/pint`. Вызовите `Format Document With...` и выберите PHP IDE. Проверьте сообщение Pint в строке состояния, доступность `php` и [исключения форматирования](#форматирование-laravel-pint). |
 
 ### Сборка VSIX
 
@@ -228,7 +228,7 @@ python3 test/installer_test.py
 version=$(node -p "require('./package.json').version")
 unzip -t "php-ide-$version.vsix" \
   extension/bin/pint.phar extension/bin/PINT-LICENSE.md \
-  extension/config/pint.json extension/out/src/extension.js \
+  extension/config/pint.json extension/out/extension.js \
   extension/out/php-ide-icon-theme.json
 ```
 
@@ -238,7 +238,7 @@ unzip -t "php-ide-$version.vsix" \
 
 1. Обновите версию в `package.json` и `package-lock.json`. Для выпуска исправлений подходит `npm version patch --no-git-tag-version`. Команда обновляет оба файла без коммита и тега.
 2. Выполните [локальные проверки](#локальные-проверки) и [сборку VSIX](#сборка-vsix). Проверьте `git diff -- package.json package-lock.json` и включите оба файла в коммит выпуска.
-3. На коммите выпуска создайте и отправьте тег `vX.Y.Z`, где `X.Y.Z` совпадает с версией расширения. [Процесс Release VSIX](https://github.com/Lanser0614/php-ide/blob/master/.github/workflows/release.yml) запускается для тегов `v*`, но `install.sh` принимает только числовой формат `vX.Y.Z` и сверяет версию внутри архива с тегом.
+3. На коммите выпуска создайте и отправьте тег `vX.Y.Z`, где `X.Y.Z` совпадает с версией расширения. [Процесс Release VSIX](https://github.com/Lanser0614/php-ide/blob/master/.github/workflows/release.yml) запускается для тегов `v*` и останавливается, если тег не совпадает с версией в `package.json`. `install.sh` принимает только числовой формат `vX.Y.Z` и сверяет версию внутри архива с тегом.
 4. Проверьте [результат сборки](https://github.com/Lanser0614/php-ide/actions/workflows/release.yml) и файл `php-ide.vsix` в [GitHub Releases](https://github.com/Lanser0614/php-ide/releases). Это имя используют установщик и команда обновления.
 
 Для пробной сборки запустите **Release VSIX → Run workflow** на ветке. В результате появится артефакт `php-ide-vsix` с файлом `php-ide.vsix`. Шаг публикации релиза выполняется только для тегов с префиксом `v`.
@@ -260,7 +260,7 @@ unzip -t "php-ide-$version.vsix" \
 | `phpIde.pint.command` | `""` | Команда запуска Pint. Пустая строка включает автоматический выбор версии |
 | `phpIde.update.profile` | `PHP Laravel developer` | Профиль, в который `php-ide-update` устанавливает VSIX |
 
-Для языка `[php]` расширение также задаёт `editor.defaultFormatter` = `local.php-ide` и `editor.formatOnSave` = `true`. Эти значения можно переопределить в настройках редактора.
+Для языка `[php]` расширение также задаёт `editor.defaultFormatter` = `local.php-ide` и `editor.formatOnSave` = `true`. Форматирование при сохранении действует только в [проектах с Pint](#форматирование-laravel-pint). Эти значения можно переопределить в настройках редактора.
 
 ## Структура проекта
 
@@ -269,13 +269,13 @@ unzip -t "php-ide-$version.vsix" \
 | Область | Где искать |
 | --- | --- |
 | Создание классов и импорты | `classGenerator.ts` — PSR-4 и генерация класса, `classNames.ts` — подсказки имён и вставка `use` |
-| Поиск использований | `phpText.ts` — имена объявлений, `usages.ts` — ссылки, запрос к провайдерам и окно результатов |
+| Поиск использований | `phpText.ts` — имена объявлений, `usages.ts` — ссылки и запрос к провайдерам, `usagesView.ts` — панель результатов |
 | Автодополнение PHP | `lsp.ts` — запуск серверов, `completion.ts` — подсказки, `workspaceIndex.ts` — обновление индекса проекта, `phpIndexer.ts` и `phpText.ts` — разбор PHP |
-| Laravel и Eloquent | `laravelProject.ts` — поиск корней, `eloquentCompletion.ts` — методы и связи, `laravelContracts.ts` — реализации интерфейсов, `phpactorIndex.ts` — проверка индекса Builder |
+| Laravel и Eloquent | `laravelProject.ts` — поиск корней, `eloquentCompletion.ts` — методы и связи, `laravelContracts.ts` — реализации интерфейсов, `phpactorIndex.ts` — проверка индекса Builder, `phpactorCommands.ts` — команды Phpactor для нескольких приложений |
 | Роуты | `routeStore.ts` и `routes.ts` — Artisan и разбор файлов, `routeAction.ts`, `routeDefinition.ts` и `controllerRoutes.ts` — навигация, `routesView.ts` и [media/](https://github.com/Lanser0614/php-ide/tree/master/media) — вкладка Laravel Routes |
 | Форматирование | `formatter.ts` — команды редактора и выбор Pint, `pint.ts` — исключения и запуск, [config/pint.json](https://github.com/Lanser0614/php-ide/blob/master/config/pint.json) — правила |
 | Подсветка и иконки | `semanticProvider.ts`, `semanticTokens.ts`, [themes/](https://github.com/Lanser0614/php-ide/tree/master/themes) — подсветка. `classIcon.ts`, `fileIcons.ts`, `iconTheme.ts`, `iconThemeSync.ts` и [icons/](https://github.com/Lanser0614/php-ide/tree/master/icons) — иконки |
-| Установка и обновление | [install.sh](https://github.com/Lanser0614/php-ide/blob/master/install.sh) — настройка профиля, `update.ts` — обновление из редактора |
+| Установка и обновление | [install.sh](https://github.com/Lanser0614/php-ide/blob/master/install.sh) — настройка профиля, `update.ts` и `vsix.ts` — обновление из редактора и проверка VSIX |
 | Проверки | [test/](https://github.com/Lanser0614/php-ide/tree/master/test) — тесты расширения и установщика, [examples/demo-project/](https://github.com/Lanser0614/php-ide/tree/master/examples/demo-project) — проект для ручной проверки |
 
 ## Что дальше (до полноценной IDE)

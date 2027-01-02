@@ -1,4 +1,6 @@
-import { maskPhp, phpNames } from './phpText';
+import {
+    CLASS_DECLARATION, CONST_DECLARATION, ENUM_CASE, PROPERTY_MODIFIERS, TYPED_VARIABLE, maskAnonymousClasses, maskPhp, phpNames,
+} from './phpText';
 
 export type ClassKind = 'class' | 'interface' | 'trait' | 'enum';
 
@@ -83,21 +85,19 @@ export function findMatchingBrace(text: string, openIndex: number): number {
 export function indexPhpFile(content: string): FileIndex {
     const source = content;
     if (content.includes('<?')) content = maskPhp(content);
+    content = maskAnonymousClasses(content);
     const names = phpNames(content);
     const namespace = names.namespace;
 
     const classes: ClassSymbol[] = [];
     const classRanges: Array<{ start: number; end: number }> = [];
 
-    const classRegex = new RegExp(
-        `\\b(?:(?:final|abstract|readonly)\\s+)*(class|interface|trait|enum)\\s+(${IDENT})(?:\\s+extends\\s+([\\\\A-Za-z0-9_\\x80-\\xff]+))?`,
-        'gm',
-    );
-    let match: RegExpExecArray | null;
-    while ((match = classRegex.exec(content)) !== null) {
-        const kind = match[1] as ClassKind;
+    const extendsRegex = /\s+extends\s+([\\\w\x80-\xff]+)/iy;
+    for (const match of content.matchAll(CLASS_DECLARATION)) {
+        const kind = match[1].toLowerCase() as ClassKind;
         const name = match[2];
-        const extendsName = match[3];
+        extendsRegex.lastIndex = match.index + match[0].length;
+        const extendsName = extendsRegex.exec(content)?.[1];
         const openBrace = content.indexOf('{', match.index + match[0].length);
         if (openBrace === -1) {
             continue;
@@ -131,30 +131,20 @@ export function indexPhpFile(content: string): FileIndex {
         }
 
         const properties: PropertySymbol[] = [];
-        const propRegex = new RegExp(
-            `^\\s*((?:(?:public|protected|private|readonly|static|var)\\s+)+)(?:[?\\\\A-Za-z0-9_|\\[\\]\\x80-\\xff]+\\s+)?\\$(${IDENT})`,
-            'gm',
-        );
+        // Только с начала строки: параметры конструктора сюда не входят.
+        const propRegex = new RegExp(`^\\s*(${PROPERTY_MODIFIERS})${TYPED_VARIABLE}`, 'gm');
         let propMatch: RegExpExecArray | null;
         while ((propMatch = propRegex.exec(body)) !== null) {
             const modifiers = propMatch[1];
-            const visibilityMatch = modifiers.match(/\b(public|protected|private|var)\b/);
+            const visibilityMatch = modifiers.match(/\b(public|protected|private|var)\b(?!\()/);
             properties.push({
-                name: propMatch[2],
+                name: propMatch[2].slice(1),
                 static: /\bstatic\b/.test(modifiers),
                 visibility: visibilityMatch ? visibilityMatch[1] : 'public',
             });
         }
 
-        const constants: string[] = [];
-        const constRegex = new RegExp(
-            `^\\s*(?:(?:public|protected|private|final)\\s+)*const\\s+(${IDENT})`,
-            'gm',
-        );
-        let constMatch: RegExpExecArray | null;
-        while ((constMatch = constRegex.exec(body)) !== null) {
-            constants.push(constMatch[1]);
-        }
+        const constants = [...(kind === 'enum' ? body.matchAll(ENUM_CASE) : []), ...body.matchAll(CONST_DECLARATION)].map(item => item[1]);
 
         classes.push({
             kind,

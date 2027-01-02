@@ -148,3 +148,9 @@ test('semantic: закрывающий тег в строках, блоке ко
         .map(t => code.split('\n')[t.line].slice(t.start, t.start + t.length));
     assert.deepEqual(names, ['Visible', 'Again']);
 });
+
+test('semantic: анонимный класс и типизированная константа', () => {
+    const code = '<?php return new class extends Migration { const string NAME = 1; public function up() {} };';
+    const types = Object.fromEntries(computeSemanticTokens(code).map(({ start, length, type }) => [code.slice(start, start + length), type]));
+    assert.deepEqual(types, { Migration: 'class', NAME: 'constant', up: 'method' });
+});

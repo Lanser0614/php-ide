@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { LaravelRoute, attachLocations, controllerMethods, parseRouteList, scanRouteFile, splitCommand } from '../src/routes';
+import { LaravelRoute, attachLocations, controllerMethods, parseRouteList, scanRouteFile, singular, splitCommand } from '../src/routes';
 
 const brief = (route: LaravelRoute) => [
     `${route.methods.join('|')} ${route.uri}`, route.name, route.controller && `${route.controller}@${route.method}`, route.location && route.location.line + 1,
@@ -75,4 +75,37 @@ class C {
 
 test('splitCommand: кавычки', () => {
     assert.deepEqual(splitCommand('docker exec -T "my app" php artisan'), ['docker', 'exec', '-T', 'my app', 'php', 'artisan']);
+});
+
+test('controllerMethods: анонимный класс внутри метода не сбивает контроллер', () => {
+    assert.deepEqual(controllerMethods(`<?php
+namespace App;
+class C {
+    public function a() {
+        return new class extends Resource {
+            public function toArray() {}
+        };
+    }
+    public function b() {}
+}`), [{ controller: 'App\\C', method: 'a', line: 3 }, { controller: 'App\\C', method: 'b', line: 8 }]);
+});
+
+test('scanRouteFile: middleware из массива группы', () => {
+    const middleware = (code: string) => scan(code).map(route => route.middleware);
+    assert.deepEqual(middleware(`Route::group(['middleware' => ['auth', 'can:edit,post'], 'prefix' => 'a'], function () {
+    Route::get('x', [C::class, 'x'])->middleware('own');
+});
+Route::middleware('web')->group(function () { Route::group(['middleware' => 'guest'], fn () => Route::get('y', [C::class, 'y'])); });`),
+    [['auth', 'can:edit,post', 'own'], ['web', 'guest']]);
+});
+
+test('singular: параметры ресурсов', () => {
+    const words = {
+        statuses: 'status', addresses: 'address', 'user-addresses': 'user-address', photos: 'photo', categories: 'category',
+        movies: 'movie', boxes: 'box', branches: 'branch', caches: 'cache', houses: 'house', courses: 'course', databases: 'database',
+        people: 'person', children: 'child', analyses: 'analysis', news: 'news', series: 'series', menus: 'menu', status: 'status',
+        heroes: 'hero', buses: 'bus', women: 'woman', properties: 'property', indices: 'index',
+    };
+    for (const [plural, expected] of Object.entries(words)) assert.equal(singular(plural), expected, plural);
+    assert.equal(scan("Route::apiResource('user-addresses', C::class)->only(['show']);")[0].uri, '/user-addresses/{user_address}');
 });

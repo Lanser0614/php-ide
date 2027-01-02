@@ -121,3 +121,41 @@ class Legacy
     assert.equal(file.namespace, '');
     assert.equal(file.classes[0].fqcn, 'Legacy');
 });
+
+test('indexPhpFile: анонимный класс не попадает в индекс и не отдаёт свои методы', () => {
+    assert.deepEqual(indexPhpFile('<?php return new class extends Migration { function up() {} };'), { namespace: '', classes: [], functions: [] });
+    const [outer, ...rest] = indexPhpFile(`<?php
+class Outer {
+    public function a() { return new class(fn () => [1], function () { return 2; }) implements X { public int $inner; public function hidden() {} }; }
+    public function b() {}
+}`).classes;
+    assert.deepEqual(rest, []);
+    assert.deepEqual(outer.methods.map(method => method.name), ['a', 'b']);
+    assert.deepEqual(outer.properties, []);
+});
+
+test('indexPhpFile: case в enum, составные типы, private(set) и типизированные константы', () => {
+    const [status, model] = indexPhpFile(`<?php
+enum Status: string {
+    case Active = 'a';
+    case Off = 'o';
+    const string DEFAULT = 'a';
+    public function label(): string { switch ($this->value) { case FOO: return ''; } }
+}
+class Model extends \\Base\\Model {
+    public A&B $both;
+    public (A&B)|null $dnf;
+    public private(set) string $name;
+    private(set) int $id;
+    protected int | string $spaced;
+    const string A = 'a';
+    final public const ?int B = 1;
+    const C = 2;
+    public function run() { $f = static fn(A $x) => $x; }
+}`).classes;
+    assert.deepEqual(status.constants, ['Active', 'Off', 'DEFAULT']);
+    assert.deepEqual(model.constants, ['A', 'B', 'C']);
+    assert.deepEqual(model.properties.map(({ name, visibility }) => [name, visibility]),
+        [['both', 'public'], ['dnf', 'public'], ['name', 'public'], ['id', 'public'], ['spaced', 'protected']]);
+    assert.equal(model.parentFqcn, 'Base\\Model');
+});

@@ -17,3 +17,8 @@ test('detectPhpClass: игнорирует комментарии, строки 
     assert.equal(detectPhpClass('<?php $n = Foo::class;'), null);
     assert.equal(detectPhpClass('<?php $a = new class {};'), null);
 });
+
+test('detectPhpClass: анонимный класс с extends или implements', () => {
+    assert.equal(detectPhpClass('<?php return new class extends Migration {};'), null);
+    assert.deepEqual(detectPhpClass('<?php $a = new class implements X {}; class Real {}'), { kind: 'class', name: 'Real' });
+});

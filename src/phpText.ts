@@ -92,24 +92,64 @@ export function maskPhp(content: string): string {
     return out.join('');
 }
 
+const IDENT = '[A-Za-z_\\x80-\\xff][\\w\\x80-\\xff]*';
+/** Тип целиком: ?Foo, A|B, A&B, (A&B)|null. */
+const TYPE = (atom => `\\??${atom}(?:\\s*[|&]\\s*${atom})*`)('(?:\\([^()$]*\\)|[\\\\\\w\\x80-\\xff]+)');
+
+/** Модификаторы свойства, включая private(set) из PHP 8.4. */
+export const PROPERTY_MODIFIERS = '(?:(?:(?:public|protected|private)(?:\\(set\\))?|var|readonly|static|final|abstract)\\s+)+';
+/** Переменная с необязательным типом перед ней. Имя — в первой группе. */
+export const TYPED_VARIABLE = `(?:${TYPE}\\s+)?(\\$${IDENT})`;
 /** Обычные свойства и параметры конструктора с модификатором видимости. */
-export const PROPERTY_DECLARATION =
-    /\b(?:public|protected|private|var|readonly|static)\b(?:\s+(?:public|protected|private|var|readonly|static)\b)*\s+(?:[?\\A-Za-z0-9_|\x80-\xff]+\s+)?(\$[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)/g;
+export const PROPERTY_DECLARATION = new RegExp(`\\b${PROPERTY_MODIFIERS}${TYPED_VARIABLE}`, 'g');
+/** Константа, в том числе с типом: const string A = 'a'. */
+export const CONST_DECLARATION = new RegExp(`\\bconst\\s+(?:${TYPE}\\s+)?(${IDENT})\\s*=`, 'gi');
+/** case в enum. Ветки switch заканчиваются двоеточием и не подходят. */
+export const ENUM_CASE = new RegExp(`\\bcase\\s+(${IDENT})\\s*(?=[=;])`, 'gi');
+/** Вид и имя. В `new class extends Foo` имени нет, поэтому extends и implements исключены. */
+export const CLASS_DECLARATION =
+    new RegExp(`(?<!::\\s*)\\b(class|interface|trait|enum)\\s+(?!(?:extends|implements)\\b)(${IDENT})`, 'gi');
+
+/** Тела анонимных классов от { до }. На вход нужен результат maskPhp. */
+export function anonymousClassBodies(code: string): { start: number; end: number }[] {
+    const bodies: { start: number; end: number }[] = [];
+    for (const match of code.matchAll(/\bnew\s+(?:#\[[^\]]*\]\s*)*(?:readonly\s+)?class\b/gi)) {
+        // В аргументах конструктора могут быть замыкания, их фигурные скобки пропускаем.
+        let depth = 0;
+        let start = -1;
+        for (let i = match.index + match[0].length; i < code.length; i++) {
+            const ch = code[i];
+            if (start < 0 && ch === '(') depth++;
+            else if (start < 0 && ch === ')') depth--;
+            else if (start < 0 && ch === '{' && depth === 0) {
+                start = i;
+                depth = 1;
+            } else if (start >= 0 && ch === '{') depth++;
+            else if (start >= 0 && ch === '}' && --depth === 0) {
+                bodies.push({ start, end: i });
+                break;
+            }
+        }
+    }
+    return bodies;
+}
+
+/** Убирает тела анонимных классов: их методы не принадлежат внешнему классу. Смещения сохраняются. */
+export function maskAnonymousClasses(code: string): string {
+    for (const { start, end } of anonymousClassBodies(code)) {
+        code = code.slice(0, start + 1) + code.slice(start + 1, end).replace(/[^\n]/g, ' ') + code.slice(end);
+    }
+    return code;
+}
 
 /** Только имена объявлений. Вызовы, импорты и обращения к свойствам остаются у Go to Definition. */
 export function phpDeclarationNames(content: string): { start: number; name: string }[] {
     const code = maskPhp(content);
     const names: { start: number; name: string }[] = [];
-    const patterns = [
-        /(?<!::\s*)\b(?:class|interface|trait|enum)\s+(?!extends\b|implements\b)([A-Za-z_\x80-\xff][\w\x80-\xff]*)/gi,
-        /\bfunction\b\s*&?\s*([A-Za-z_\x80-\xff][\w\x80-\xff]*)\s*\(/gi,
-        /\bconst\s+(?:[?\\\w|]+\s+)?([A-Za-z_\x80-\xff][\w\x80-\xff]*)\s*=/gi,
-        /\bcase\s+([A-Za-z_\x80-\xff][\w\x80-\xff]*)\s*(?=[=;])/gi,
-        PROPERTY_DECLARATION,
-    ];
+    const patterns = [CLASS_DECLARATION, new RegExp(`\\bfunction\\b\\s*&?\\s*(${IDENT})\\s*\\(`, 'gi'), CONST_DECLARATION, ENUM_CASE, PROPERTY_DECLARATION];
     for (const pattern of patterns) {
         for (const match of code.matchAll(pattern)) {
-            const name = match[1];
+            const name = match[match.length - 1];
             names.push({ start: match.index + match[0].lastIndexOf(name), name });
         }
     }

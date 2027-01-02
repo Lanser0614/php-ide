@@ -1,4 +1,4 @@
-import { maskPhp, PROPERTY_DECLARATION } from './phpText';
+import { anonymousClassBodies, CLASS_DECLARATION, CONST_DECLARATION, maskPhp, PROPERTY_DECLARATION } from './phpText';
 
 export const SEMANTIC_TOKEN_TYPES = [
     'namespace',
@@ -103,10 +103,9 @@ export function computeSemanticTokens(content: string): SemanticToken[] {
 
     // 1. Объявления классов/интерфейсов/трейтов/enum + диапазоны тел классов.
     const localKinds = new Map<string, SemanticTokenType>();
-    const classRanges: Array<[number, number]> = [];
-    const classDeclRegex = /\b(class|interface|trait|enum)\s+([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)/g;
-    while ((match = classDeclRegex.exec(masked)) !== null) {
-        const keyword = match[1];
+    const classRanges = anonymousClassBodies(masked).map(({ start, end }): [number, number] => [start, end]);
+    for (const match of masked.matchAll(CLASS_DECLARATION)) {
+        const keyword = match[1].toLowerCase();
         const type: SemanticTokenType =
             keyword === 'interface' ? 'interface' :
             keyword === 'trait' ? 'type' :
@@ -285,10 +284,10 @@ export function computeSemanticTokens(content: string): SemanticToken[] {
     }
 
     // 14. Константы и case в enum.
-    const constRegex = /\b(?:const|case)\s+([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)/g;
-    while ((match = constRegex.exec(masked)) !== null) {
-        const name = match[1];
-        add(match.index + match[0].lastIndexOf(name), name.length, 'constant');
+    for (const pattern of [CONST_DECLARATION, /\bcase\s+([A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)/g]) {
+        for (const match of masked.matchAll(pattern)) {
+            add(match.index + match[0].lastIndexOf(match[1]), match[1].length, 'constant');
+        }
     }
 
     // 15. Переменные: параметры / обычные переменные.

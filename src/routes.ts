@@ -1,4 +1,4 @@
-import { maskPhp, phpNames } from './phpText';
+import { CLASS_DECLARATION, maskAnonymousClasses, maskPhp, phpNames } from './phpText';
 
 export interface RouteLocation { file: string; line: number }
 
@@ -69,6 +69,24 @@ function closing(code: string, open: number): number {
     return code.length;
 }
 
+/** Единственное число для параметра ресурса. Упрощённый Str::singular: частые правила и исключения. */
+export function singular(word: string): string {
+    const rules: [RegExp, string][] = [
+        [/(news|series|species|media|data|equipment|information|sheep)$/i, '$1'],
+        [/people$/i, 'person'], [/children$/i, 'child'], [/(^|[-_]|wo)men$/i, '$1man'],
+        [/(analy|diagno|parenthe|hypothe|progno|synop|cri)ses$/i, '$1sis'],
+        [/(matr|append)ices$/i, '$1ix'], [/(vert|ind)ices$/i, '$1ex'], [/quizzes$/i, 'quiz'],
+        [/(stat|camp|vir|bon|cens|(?:^|[-_])b)uses$/i, '$1us'], [/(alias|canvas|atlas)es$/i, '$1'],
+        [/(ca|ni|avalan)ches$/i, '$1che'], [/(ss|sh|ch|x)es$/i, '$1'], [/(her|potat|tomat|ech)oes$/i, '$1o'],
+        [/(mov|cook|zomb|brown|calor|(?:^|[-_])(?:p|t|d|l))ies$/i, '$1ie'], [/ies$/i, 'y'],
+        [/(ss|sis|status|campus|virus|bonus|census|(?:^|[-_])bus|alias|canvas|atlas)$/i, '$1'], [/s$/i, ''],
+    ];
+    const rule = rules.find(([pattern]) => pattern.test(word));
+    return rule ? word.replace(rule[0], rule[1]) : word;
+}
+
+const strings = (text: string) => [...text.matchAll(/['"]([^'"]+)['"]/g)].map(match => match[1]);
+
 interface Attributes { prefix: string; name: string; middleware: string[]; controller?: string }
 
 /**
@@ -120,7 +138,7 @@ export function scanRouteFile(file: string, source: string): LaravelRoute[] {
             if (call.name === 'name' || call.name === 'as') local.name += text;
             if (call.name === 'controller') local.controller = resolve(className(call.args));
             if (call.name === 'middleware') {
-                local.middleware.push(...[...call.args.matchAll(/['"]([^'"]+)['"]/g)].map(match => match[1]));
+                local.middleware.push(...strings(call.args));
             }
         }
 
@@ -129,10 +147,12 @@ export function scanRouteFile(file: string, source: string): LaravelRoute[] {
             // Старый синтаксис: Route::group(['prefix' => 'v1', 'as' => 'v1.'], function () { ... }).
             const options = group.args.match(/^\s*(?:\[|array\()([\s\S]*?)[\])]\s*,\s*(?:static\s+)?(?:function|fn)\b/)?.[1] ?? '';
             const option = (key: string) => options.match(new RegExp(`['"]${key}['"]\\s*=>\\s*['"]([^'"]*)`))?.[1] ?? '';
+            const middleware = options.match(/['"]middleware['"]\s*=>\s*(\[[^\]]*\]|array\([^)]*\)|['"][^'"]*['"])/)?.[1] ?? '';
             groups.push({
                 start: group.argsAt, end: group.argsAt + group.args.length,
                 attributes: {
                     ...local, prefix: joinUri(local.prefix, option('prefix')), name: local.name + option('as'),
+                    middleware: [...local.middleware, ...strings(middleware)],
                 },
             });
             continue;
@@ -152,7 +172,7 @@ export function scanRouteFile(file: string, source: string): LaravelRoute[] {
             for (const entry of call.args.matchAll(/['"]([^'"]+)['"]\s*(?:,|=>)\s*([\w\\]+)::class/g)) {
                 // photos.comments -> photos/{photo}/comments/{comment}
                 const parts = entry[1].split('.');
-                const param = (part: string) => `{${part.split('/').pop()!.replace(/ies$/, 'y').replace(/s$/, '').replace(/-/g, '_')}}`;
+                const param = (part: string) => `{${singular(part.split('/').pop()!).replace(/-/g, '_')}}`;
                 const base = parts.map((part, i) => i < parts.length - 1 ? `${part}/${param(part)}` : part).join('/');
                 for (const [method, methods, tail, api] of RESOURCE) {
                     if ((call.name.startsWith('api') && !api) || (only && !only.includes(method)) || except?.includes(method)) continue;
@@ -230,15 +250,16 @@ export interface ControllerMethod { controller: string; method: string; line: nu
 
 /** Классы (для __invoke) и методы файла с номерами строк. */
 export function controllerMethods(source: string): ControllerMethod[] {
-    const code = maskPhp(source);
+    const code = maskAnonymousClasses(maskPhp(source));
     const { namespace } = phpNames(code);
     const found: ControllerMethod[] = [];
-    let controller = '';
-    for (const match of code.matchAll(/\bclass\s+(\w+)|^([ \t\w]*)\bfunction\s+&?\s*(\w+)\s*\(/gm)) {
-        if (match[1]) controller = (namespace ? namespace + '\\' : '') + match[1];
-        else if (controller && !/\b(?:private|protected|static)\b/.test(match[2])) {
+    const classes = [...code.matchAll(CLASS_DECLARATION)].filter(match => match[1].toLowerCase() === 'class');
+    for (const match of code.matchAll(/^([ \t\w]*)\bfunction\s+&?\s*(\w+)\s*\(/gm)) {
+        const name = classes.filter(item => item.index < match.index).pop()?.[2];
+        if (name && !/\b(?:private|protected|static)\b/.test(match[1])) {
+            const controller = (namespace ? namespace + '\\' : '') + name;
             const offset = match.index + match[0].search(/\S/);
-            found.push({ controller, method: match[3], line: code.slice(0, offset).split('\n').length - 1 });
+            found.push({ controller, method: match[2], line: code.slice(0, offset).split('\n').length - 1 });
         }
     }
     return found;

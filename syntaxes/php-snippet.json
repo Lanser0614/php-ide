@@ -1,0 +1,8 @@
+{
+  "scopeName": "source.php.ide-snippet",
+  "patterns": [
+    {
+      "include": "source.php"
+    }
+  ]
+}

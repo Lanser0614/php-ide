@@ -84,6 +84,13 @@
           "title": "Laravel Routes",
           "icon": "icons/routes.svg"
         }
+      ],
+      "panel": [
+        {
+          "id": "phpIdeUsages",
+          "title": "Использования PHP",
+          "icon": "$(references)"
+        }
       ]
     },
     "views": {
@@ -92,6 +99,12 @@
           "id": "phpIde.routes",
           "name": "Роуты",
           "type": "webview"
+        }
+      ],
+      "phpIdeUsages": [
+        {
+          "id": "phpIde.usages",
+          "name": "Использования"
         }
       ]
     },
@@ -192,7 +205,28 @@
           "description": "Имя профиля, в который «Проверить обновления» устанавливает новую версию расширения."
         }
       }
-    }
+    },
+    "viewsWelcome": [
+      {
+        "view": "phpIde.usages",
+        "contents": "Нажмите Ctrl + клик по имени класса, метода или свойства в его объявлении."
+      }
+    ],
+    "languages": [
+      {
+        "id": "php-ide-snippet",
+        "aliases": [
+          "PHP IDE: фрагмент кода"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "php-ide-snippet",
+        "scopeName": "source.php.ide-snippet",
+        "path": "./syntaxes/php-snippet.json"
+      }
+    ]
   },
   "scripts": {
     "compile": "tsc -p ./ && node out/src/iconTheme.js",

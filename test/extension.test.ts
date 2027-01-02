@@ -54,7 +54,7 @@ test('Расширение на изолированных папках с им�
                 (key === 'phpactor.enabled' || key === 'laravelLsp.enabled') && enabled }),
             getWorkspaceFolder: (uri: Uri) => folders.find(f => uri.fsPath.startsWith(f.uri.fsPath)),
             createFileSystemWatcher: () => ({ onDidCreate: noop, onDidChange: noop, onDidDelete: noop }),
-            onDidChangeTextDocument: noop, onDidChangeConfiguration: noop, onDidChangeWorkspaceFolders: noop, onDidOpenTextDocument: noop,
+            onDidChangeConfiguration: noop, onDidChangeWorkspaceFolders: noop, onDidOpenTextDocument: noop,
             onDidSaveTextDocument: noop, onDidCreateFiles: noop, onDidDeleteFiles: noop, onDidRenameFiles: noop,
             openTextDocument: async (uri: Uri) => uri,
             findFiles: async (pattern: { base: typeof folders[number] }) => {
@@ -68,7 +68,7 @@ test('Расширение на изолированных папках с им�
             } },
         },
         window: {
-            onDidChangeActiveTextEditor: noop,
+            createTreeView: () => ({ dispose: noop }),
             activeTextEditor: undefined as { document: { uri: ReturnType<typeof file>; languageId: string; getText(): string } } | undefined,
             showInputBox: async () => prompts.shift(),
             showQuickPick: async (items: { label: string; project?: unknown }[]) => {
